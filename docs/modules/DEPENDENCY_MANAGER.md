@@ -418,17 +418,16 @@ A API `gs_dependency_build_tree()` persiste grafos em `dependency_graphs`, `depe
 
 A árvore inspeciona `DT_RPATH` e `DT_RUNPATH` em cada ELF analisado e persiste os componentes em `dependency_graph_search_paths`, associados ao nó e ao grafo. O schema SQLite usa `user_version=4`; a migração v4 adiciona `dependency_graph_resolution_contexts` e `dependency_graph_edge_contexts`. Cada componente guarda a tag original, o texto declarado, a expansão e um estado (`PROBE_PATH` ou `UNSUPPORTED`). A expansão cobre `$ORIGIN` e `${ORIGIN}`; caminhos absolutos sem tokens também podem ser sondados. Componentes vazios, relativos e tokens dinâmicos não reconhecidos permanecem registrados como não suportados.
 
-A resolução da árvore agora consulta esses caminhos por nó:
-1. Os caminhos `DT_RPATH` herdados dos ancestrais aplicáveis são preservados e sondados primeiro.
-2. Se o ELF atual não possui `DT_RUNPATH`, seus próprios caminhos `DT_RPATH` são acrescentados aos candidatos.
-3. Os diretórios extras do chamador são sondados depois do contexto RPATH herdado/local.
-4. Se o ELF atual possui `DT_RUNPATH`, seus próprios caminhos RUNPATH são sondados depois dos diretórios extras; eles não são propagados aos descendentes.
+A resolução da árvore agora consulta esses caminhos por nó, com esta precedência parcial:
+1. O `DT_RPATH` local é sondado primeiro quando o ELF atual não possui `DT_RUNPATH`. Se houver vários candidatos físicos distintos nessa classe local, a aresta permanece UNKNOWN.
+2. Em seguida, são sondados os `DT_RPATH` herdados, do ancestral mais próximo para o mais distante. Essa ordem inicial foi comparada com o loader glibc em uma fixture de três níveis.
+3. Os diretórios extras fornecidos pelo chamador são sondados depois do contexto RPATH local/herdado.
+4. Se o ELF atual possui `DT_RUNPATH`, seus próprios caminhos RUNPATH são sondados depois dos diretórios extras e somente para dependências diretas; eles não são propagados aos descendentes.
 5. Os diretórios convencionais x86_64 são sondados por último.
 
-A busca é limitada às dependências diretas de cada nó visitado. O analisador preserva os diretórios `DT_RPATH` herdados e acrescenta os caminhos RPATH locais somente quando o objeto não possui `DT_RUNPATH`. O `DT_RUNPATH` local é usado para as dependências diretas e não é propagado. Os diretórios herdados/locais são sondados antes dos diretórios extras do chamador; se candidatos distintos forem encontrados, o resultado permanece UNKNOWN, sem afirmar uma precedência que ainda não foi validada contra glibc. Os diretórios extras do chamador são uma lista explícita do Grifo, não uma reprodução integral de `LD_LIBRARY_PATH`.
+A busca é limitada às dependências diretas de cada nó visitado. O analisador preserva o contexto `DT_RPATH` herdado, prioriza o RPATH local do objeto solicitante quando aplicável e percorre os RPATHs herdados do ancestral mais próximo para o mais distante. O `DT_RUNPATH` local é usado apenas para dependências diretas e não é propagado. Os diretórios extras do chamador são uma lista explícita do Grifo, não uma reprodução integral de `LD_LIBRARY_PATH`. A ordem completa do dynamic loader ainda não é reproduzida; ambiguidades não resolvidas permanecem UNKNOWN.
 
-**Limitações:** não interpreta `$LIB`, `$PLATFORM`, `DF_ORIGIN`, cache do loader, secure-execution, hwcaps, precedência completa do carregador, múltiplos RPATHs conflitantes, versões de símbolos ou ABI. Também não resolve dependências com barra em `DT_NEEDED`. Encontrar um ELF64 x86_64 ET_DYN é apenas evidência de candidato; não comprova que o loader o escolheria nem que seja compatível. O resultado permanece UNKNOWN (ou INCOMPATIBLE quando aplicável), nunca READY.
-
+**Limitações:** não interpreta `$LIB`, `$PLATFORM`, `DF_ORIGIN`, cache do loader, secure-execution, hwcaps, a ordem completa de busca, todas as combinações de múltiplos RPATHs herdados, versões de símbolos ou ABI. Também não resolve dependências com barra em `DT_NEEDED`. Encontrar um ELF64 x86_64 ET_DYN é apenas evidência de candidato; não comprova compatibilidade completa com o loader. O resultado permanece UNKNOWN (ou INCOMPATIBLE quando aplicável), nunca READY.
 ## 16.5 Estado real
 
 Existem as implementações parciais descritas nas seções 16.1 a 16.4. Elas não significam que o Dependency Manager esteja funcionalmente completo nem que o gate de execução esteja ativo. Só marcar uma etapa como concluída após código, testes executados e evidências correspondentes.
@@ -440,10 +439,10 @@ Consulte também Core, Process Manager, Filesystem Manager, Distribution Manager
 
 A árvore de dependências registra `DT_RPATH` e `DT_RUNPATH` por nó ELF. A expansão de `$ORIGIN` e `${ORIGIN}` precisa partir do diretório absoluto do artefato inspecionado. Como a API pode receber caminhos relativos (por exemplo, `./build/program`), o scanner normaliza o caminho existente com `realpath()` antes de derivar o diretório de origem. A falha ao normalizar o caminho deve permanecer uma evidência não resolvida; não se deve aceitar um caminho relativo como se fosse um diretório absoluto válido para sondagem.
 
-Essa expansão não prova que o loader resolverá a dependência: ordem completa de busca, herança de RPATH, contexto de bibliotecas compartilhadas, ABI e versões de símbolos continuam sujeitos às limitações descritas acima.
+Essa expansão não prova que o loader resolverá a dependência: embora a propagação inicial de RPATH e algumas precedências já tenham testes diferenciais, a ordem completa de busca, o contexto integral de bibliotecas compartilhadas, ABI e versões de símbolos continuam sujeitos às limitações descritas acima.
 
 
-## 17. Herança de DT_RPATH: contrato para a próxima implementação
+## 17. Herança de DT_RPATH: contrato e implementação parcial
 
 A próxima evolução do analisador deve tratar a resolução como dependente do **caminho de dependências**, e não apenas do nó físico da biblioteca.
 
@@ -496,7 +495,7 @@ Sempre que possível, os testes devem comparar o candidato escolhido pelo analis
 
 ### 17.5 Estado de implementação
 
-**Implementação inicial de propagação adicionada; validação diferencial ainda pendente.**
+**Implementação inicial de propagação e precedência validada em fixtures diferenciais; reprodução completa do dynamic loader ainda pendente.**
 
 O Dependency Tree agora:
 
@@ -505,7 +504,7 @@ O Dependency Tree agora:
 - Preserva RPATH herdado ao atravessar um objeto que possui RUNPATH próprio.
 - Reanalisa um nó físico compartilhado quando ele é alcançado por outra cadeia, em vez de assumir que a primeira visita cobre todos os contextos.
 - Limita a travessia contextual a 16.384 visitas e a 256 diretórios herdados por contexto.
-- Prioriza os candidatos do `DT_RPATH` local do objeto sobre os candidatos herdados. Essa precedência foi comparada com o loader glibc em uma fixture de três níveis; candidatos físicos distintos dentro da mesma classe de precedência continuam `UNKNOWN`. A ordem relativa entre múltiplos RPATHs herdados ainda não foi validada.
+- Prioriza os candidatos do `DT_RPATH` local do objeto sobre os candidatos herdados. Essa precedência foi comparada com o loader glibc. Entre RPATHs herdados, percorre primeiro o ancestral mais próximo; uma fixture de três níveis confirma a seleção da cópia intermediária sobre a cópia do executável. Candidatos físicos distintos dentro da mesma classe local ambígua continuam `UNKNOWN`; a ordem completa do loader permanece fora do escopo implementado.
 - Mantém o resultado global conservador: a árvore não se torna READY.
 
 Os contextos agora recebem uma identidade persistida em `dependency_graph_resolution_contexts`, com chave serializada por componentes prefixados pelo tamanho e estado de processamento. A tabela `dependency_graph_edge_contexts` relaciona cada aresta ao contexto que a produziu. A chave é comparada integralmente pelo SQLite; não depende de hash probabilístico. Uma visita repetida ao mesmo nó com o mesmo contexto é ignorada, enquanto um contexto diferente gera uma nova análise. As evidências ELF subjacentes ainda podem repetir-se quando o scanner é executado sob contextos diferentes; a deduplicação de evidências por contexto continua sendo uma melhoria possível.
@@ -516,7 +515,7 @@ A identidade física dos candidatos resolvidos agora usa `realpath()` antes de c
 
 Foi adicionada uma fixture de duas cadeias: o executável usa RUNPATH para localizar as bibliotecas A e C; A e C possuem RPATHs distintos que localizam o mesmo arquivo compartilhado em `common`; esse arquivo solicita um SONAME de folha presente em diretórios diferentes de cada cadeia. O teste confirma no SQLite que há um único nó físico para a biblioteca compartilhada, dois contextos de resolução, duas arestas contextuais e dois nós de folha distintos. A suíte também continua verificando as fixtures diferenciais de RPATH herdado e RUNPATH não herdado.
 
-A ordem completa de múltiplos RPATHs herdados ainda não é declarada compatível com glibc. A comparação diferencial atual usa uma fixture em que o executável tem RPATH para a biblioteca intermediária e para uma cópia herdada da dependência; a biblioteca intermediária tem RPATH próprio para outra cópia com o mesmo SONAME. O loader glibc selecionou a cópia do RPATH local da biblioteca intermediária (`GLIBC_RPATH_PRECEDENCE=LOCAL`). O Dependency Manager agora aplica essa precedência local sobre herdada e o teste SQLite confirma que o nó selecionado corresponde ao arquivo local. A ordem entre vários RPATHs herdados ainda permanece conservadora: se candidatos diferentes aparecem nessa mesma classe, a aresta fica UNKNOWN.
+A ordem completa do dynamic loader ainda não é declarada compatível com glibc. Já existem duas comparações diferenciais importantes: (1) o RPATH local da biblioteca intermediária prevalece sobre o RPATH herdado do executável (`GLIBC_RPATH_PRECEDENCE=LOCAL`); (2) em uma cadeia de três níveis, o RPATH da biblioteca intermediária prevalece sobre a cópia encontrada somente no RPATH do executável (`GLIBC_INHERITED_RPATH=52`). O teste SQLite confirma que o analisador escolhe o arquivo em `middle_candidate`, correspondente ao loader. Essas fixtures validam os cenários construídos, não toda a ordem de busca do loader. Outros conflitos e combinações ainda devem permanecer UNKNOWN até serem cobertos por testes.
 
 A fixture está em `tests/dependency_precedence_*.c`; o teste de grafo está em `tests/test_dependency_precedence.c`. CI: execução [49878086075](https://github.com/Izeraa/GrifoSandbox/actions/runs/49878086075), commit `df1da04f3230b7f61cb8729d47a63b4e693cf6e7`, com build e suíte completa aprovados.
 
