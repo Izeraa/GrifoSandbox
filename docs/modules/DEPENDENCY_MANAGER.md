@@ -419,10 +419,11 @@ A API `gs_dependency_build_tree()` persiste grafos em `dependency_graphs`, `depe
 A árvore inspeciona `DT_RPATH` e `DT_RUNPATH` em cada ELF analisado e persiste os componentes em `dependency_graph_search_paths`, associados ao nó e ao grafo. O schema SQLite usa `user_version=4`; a migração v4 adiciona `dependency_graph_resolution_contexts` e `dependency_graph_edge_contexts`. Cada componente guarda a tag original, o texto declarado, a expansão e um estado (`PROBE_PATH` ou `UNSUPPORTED`). A expansão cobre `$ORIGIN` e `${ORIGIN}`; caminhos absolutos sem tokens também podem ser sondados. Componentes vazios, relativos e tokens dinâmicos não reconhecidos permanecem registrados como não suportados.
 
 A resolução da árvore agora consulta esses caminhos por nó:
-1. Se o ELF possui `DT_RUNPATH`, seu `DT_RPATH` é ignorado.
-2. Sem `DT_RUNPATH`, os caminhos utilizáveis de `DT_RPATH` são sondados antes dos diretórios extras fornecidos pelo chamador.
-3. Os diretórios extras do chamador são sondados antes de `DT_RUNPATH`.
-4. Os diretórios convencionais x86_64 são sondados por último.
+1. Os caminhos `DT_RPATH` herdados dos ancestrais aplicáveis são preservados e sondados primeiro.
+2. Se o ELF atual não possui `DT_RUNPATH`, seus próprios caminhos `DT_RPATH` são acrescentados aos candidatos.
+3. Os diretórios extras do chamador são sondados depois do contexto RPATH herdado/local.
+4. Se o ELF atual possui `DT_RUNPATH`, seus próprios caminhos RUNPATH são sondados depois dos diretórios extras; eles não são propagados aos descendentes.
+5. Os diretórios convencionais x86_64 são sondados por último.
 
 A busca é limitada às dependências diretas de cada nó visitado. O analisador preserva os diretórios `DT_RPATH` herdados e acrescenta os caminhos RPATH locais somente quando o objeto não possui `DT_RUNPATH`. O `DT_RUNPATH` local é usado para as dependências diretas e não é propagado. Os diretórios herdados/locais são sondados antes dos diretórios extras do chamador; se candidatos distintos forem encontrados, o resultado permanece UNKNOWN, sem afirmar uma precedência que ainda não foi validada contra glibc. Os diretórios extras do chamador são uma lista explícita do Grifo, não uma reprodução integral de `LD_LIBRARY_PATH`.
 
