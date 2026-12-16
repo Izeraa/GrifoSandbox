@@ -33,7 +33,7 @@ static void assert_edge(sqlite3 *db, int64_t graph_id, const char *expected_stat
 int main(int argc, char **argv)
 {
     char database_path[] = "/tmp/grifo-relative-needed-XXXXXX";
-    char root[PATH_MAX], cwd[PATH_MAX], library[PATH_MAX], canonical_library[PATH_MAX];
+    char root[PATH_MAX], cwd[PATH_MAX], canonical_library[PATH_MAX];
     int fd;
     gs_dependency_manager_t manager = {0};
     gs_dependency_tree_result_t with_context, without_context;
@@ -43,7 +43,6 @@ int main(int argc, char **argv)
     assert(realpath(argv[1], root) != NULL);
     assert(realpath(argv[2], cwd) != NULL);
     assert(realpath(argv[3], canonical_library) != NULL);
-    assert(snprintf(library, sizeof(library), "%s/lib/libgrifo_relative_needed.so", cwd) > 0);
     fd = mkstemp(database_path);
     assert(fd >= 0);
     close(fd);
