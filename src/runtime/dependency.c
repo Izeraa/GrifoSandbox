@@ -1500,34 +1500,46 @@ static int gs_dep_tree_resolve_name(gs_dep_tree_context_t *context,
             }
             if (inherited_count > GS_DEP_TREE_MAX_CONTEXT_PATHS * 2U -
                                  candidate_count) return 0;
+            /* glibc walks inherited DT_RPATH from the requesting object
+             * toward its loader and then the executable.  The context stores
+             * paths in the opposite (root-to-leaf) construction order, so
+             * probe inherited paths in reverse.  Keep local-vs-inherited
+             * precedence explicit and preserve conservative ambiguity for
+             * multiple local candidates. */
             for (j = 0; j < inherited_count; ++j)
                 candidates[candidate_count++] = inherited_paths[j];
             {
                 char selected[PATH_MAX] = "";
-                size_t selected_priority = 0;
-                int selected_once = 0, ambiguous = 0;
-                for (j = 0; j < candidate_count; ++j) {
+                int selected_once = 0, ambiguous_local = 0;
+                for (j = 0; j < local_count; ++j) {
                     char candidate[PATH_MAX] = "";
-                    size_t priority = j < local_count ? 0U : 1U;
                     probe = gs_dep_probe_library_directory(candidates[j], name,
                                                             candidate, sizeof(candidate));
                     if (probe < 0) *incompatible = 1;
                     if (probe == 1) {
-                        if (!selected_once || priority < selected_priority) {
+                        if (!selected_once) {
                             (void)snprintf(selected, sizeof(selected), "%s", candidate);
-                            selected_priority = priority;
                             selected_once = 1;
-                            ambiguous = 0;
-                        } else if (priority == selected_priority &&
-                                   strcmp(selected, candidate) != 0) {
-                            ambiguous = 1;
+                        } else if (strcmp(selected, candidate) != 0) {
+                            ambiguous_local = 1;
                         }
                     }
                 }
-                if (ambiguous) return 0;
+                if (ambiguous_local) return 0;
                 if (selected_once) {
                     (void)snprintf(resolved, resolved_size, "%s", selected);
                     return 1;
+                }
+                for (j = inherited_count; j > 0; --j) {
+                    char candidate[PATH_MAX] = "";
+                    probe = gs_dep_probe_library_directory(inherited_paths[j - 1],
+                                                            name, candidate,
+                                                            sizeof(candidate));
+                    if (probe < 0) *incompatible = 1;
+                    if (probe == 1) {
+                        (void)snprintf(resolved, resolved_size, "%s", candidate);
+                        return 1;
+                    }
                 }
             }
         }

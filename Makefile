@@ -40,6 +40,13 @@ RPATH_PRECEDENCE_INHERITED := $(RPATH_PRECEDENCE_DIR)/inherited/libgrifo_precede
 RPATH_PRECEDENCE_MIDDLE := $(RPATH_PRECEDENCE_DIR)/middle/libgrifo_precedence_middle.so
 RPATH_PRECEDENCE_ROOT := $(RPATH_PRECEDENCE_DIR)/bin/test_rpath_precedence
 TEST_DEPENDENCY_PRECEDENCE := $(BUILD_DIR)/test_dependency_precedence
+ANCESTRAL_RPATH_DIR := $(BUILD_DIR)/ancestral_rpath
+ANCESTRAL_RPATH_ROOT := $(ANCESTRAL_RPATH_DIR)/bin/test_ancestral_rpath
+ANCESTRAL_RPATH_MIDDLE := $(ANCESTRAL_RPATH_DIR)/middle/libgrifo_ancestral_middle.so
+ANCESTRAL_RPATH_CONSUMER := $(ANCESTRAL_RPATH_DIR)/consumer/libgrifo_ancestral_consumer.so
+ANCESTRAL_RPATH_MIDDLE_LEAF := $(ANCESTRAL_RPATH_DIR)/middle_candidate/libgrifo_ancestral_leaf.so
+ANCESTRAL_RPATH_ROOT_LEAF := $(ANCESTRAL_RPATH_DIR)/root_candidate/libgrifo_ancestral_leaf.so
+TEST_DEPENDENCY_ANCESTRAL_RPATH := $(BUILD_DIR)/test_dependency_ancestral_rpath
 CONTEXT_CYCLE_DIR := $(EDGE_FIXTURE_DIR)/context_cycle
 CONTEXT_CYCLE_ROOT := $(CONTEXT_CYCLE_DIR)/bin/test_context_cycle_tree
 SOURCES := src/core/runtime.c src/runtime/process.c src/runtime/resource.c src/runtime/namespace.c src/runtime/user_namespace.c src/runtime/filesystem.c src/runtime/fd_manager.c src/runtime/security.c src/runtime/pid_manager.c src/runtime/dependency.c
@@ -199,13 +206,34 @@ $(RPATH_PRECEDENCE_ROOT): tests/dependency_precedence_root.c $(RPATH_PRECEDENCE_
 $(TEST_DEPENDENCY_PRECEDENCE): tests/test_dependency_precedence.c $(LIB) $(RPATH_PRECEDENCE_ROOT) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -lsqlite3 -o $@
 
+$(ANCESTRAL_RPATH_MIDDLE_LEAF): tests/dependency_ancestral_leaf_middle.c | $(BUILD_DIR)
+	mkdir -p $(ANCESTRAL_RPATH_DIR)/middle_candidate $(ANCESTRAL_RPATH_DIR)/root_candidate $(ANCESTRAL_RPATH_DIR)/middle $(ANCESTRAL_RPATH_DIR)/consumer $(ANCESTRAL_RPATH_DIR)/bin
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $< -Wl,-soname,libgrifo_ancestral_leaf.so -o $@
+
+$(ANCESTRAL_RPATH_ROOT_LEAF): tests/dependency_ancestral_leaf_root.c | $(BUILD_DIR)
+	mkdir -p $(ANCESTRAL_RPATH_DIR)/middle_candidate $(ANCESTRAL_RPATH_DIR)/root_candidate $(ANCESTRAL_RPATH_DIR)/middle $(ANCESTRAL_RPATH_DIR)/consumer $(ANCESTRAL_RPATH_DIR)/bin
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $< -Wl,-soname,libgrifo_ancestral_leaf.so -o $@
+
+$(ANCESTRAL_RPATH_CONSUMER): tests/dependency_ancestral_consumer.c $(ANCESTRAL_RPATH_MIDDLE_LEAF)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $< -L$(ANCESTRAL_RPATH_DIR)/middle_candidate -lgrifo_ancestral_leaf -Wl,-rpath-link,$(ANCESTRAL_RPATH_DIR)/middle_candidate -Wl,-soname,libgrifo_ancestral_consumer.so -o $@
+
+$(ANCESTRAL_RPATH_MIDDLE): tests/dependency_ancestral_middle.c $(ANCESTRAL_RPATH_CONSUMER)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $< -L$(ANCESTRAL_RPATH_DIR)/consumer -lgrifo_ancestral_consumer -Wl,--disable-new-dtags -Wl,-rpath,'$ORIGIN/../middle_candidate' -Wl,-soname,libgrifo_ancestral_middle.so -o $@
+
+$(ANCESTRAL_RPATH_ROOT): tests/dependency_ancestral_root.c $(ANCESTRAL_RPATH_MIDDLE) $(ANCESTRAL_RPATH_ROOT_LEAF)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(ANCESTRAL_RPATH_DIR)/middle -lgrifo_ancestral_middle -Wl,-rpath-link,$(ANCESTRAL_RPATH_DIR)/consumer -Wl,--disable-new-dtags -Wl,-rpath,'$ORIGIN/../middle:$ORIGIN/../consumer:$ORIGIN/../root_candidate' -o $@
+
+$(TEST_DEPENDENCY_ANCESTRAL_RPATH): tests/test_dependency_ancestral_rpath.c $(LIB) $(ANCESTRAL_RPATH_ROOT) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -lsqlite3 -o $@
+
+
 $(TEST_DEPENDENCY_GRAPH_EDGES): tests/test_dependency_graph_edges.c $(LIB) $(CONFLICT_FIXTURE_ROOT) $(CYCLE_FIXTURE_ROOT) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -lsqlite3 -o $@
 
 $(TEST_DEPENDENCY): tests/test_dependency.c $(LIB) $(TEST_DEPENDENCY_FIXTURE) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(TEST_DEPENDENCY_FIXTURE) $(LIB) -Wl,-rpath,'$$ORIGIN' -lsqlite3 -o $@
 
-test: $(TEST_CORE) $(TEST_PROCESS) $(TEST_PROCFS_HELPER) $(TEST_RESOURCE) $(TEST_NAMESPACE) $(TEST_USER_NAMESPACE) $(TEST_USER_NAMESPACE_INTEGRATION) $(TEST_FILESYSTEM) $(TEST_PID_MANAGER) $(TEST_DEPENDENCY) $(TEST_DEPENDENCY_RPATH) $(TEST_DEPENDENCY_CONTEXT) $(TEST_DEPENDENCY_GRAPH_EDGES) $(CONTEXT_CYCLE_ROOT) $(TEST_DEPENDENCY_PRECEDENCE)
+test: $(TEST_CORE) $(TEST_PROCESS) $(TEST_PROCFS_HELPER) $(TEST_RESOURCE) $(TEST_NAMESPACE) $(TEST_USER_NAMESPACE) $(TEST_USER_NAMESPACE_INTEGRATION) $(TEST_FILESYSTEM) $(TEST_PID_MANAGER) $(TEST_DEPENDENCY) $(TEST_DEPENDENCY_RPATH) $(TEST_DEPENDENCY_CONTEXT) $(TEST_DEPENDENCY_GRAPH_EDGES) $(CONTEXT_CYCLE_ROOT) $(TEST_DEPENDENCY_PRECEDENCE) $(TEST_DEPENDENCY_ANCESTRAL_RPATH)
 	./$(TEST_CORE)
 	./$(TEST_PROCESS) ./$(TEST_PROCFS_HELPER)
 	./$(TEST_RESOURCE)
@@ -222,6 +250,8 @@ test: $(TEST_CORE) $(TEST_PROCESS) $(TEST_PROCFS_HELPER) $(TEST_RESOURCE) $(TEST
 	./$(TEST_DEPENDENCY_GRAPH_EDGES) $(CONFLICT_FIXTURE_ROOT) $(CYCLE_FIXTURE_ROOT) $(CONTEXT_CYCLE_ROOT)
 	$(RPATH_PRECEDENCE_ROOT)
 	./$(TEST_DEPENDENCY_PRECEDENCE) $(RPATH_PRECEDENCE_ROOT)
+	$(ANCESTRAL_RPATH_ROOT)
+	./$(TEST_DEPENDENCY_ANCESTRAL_RPATH) $(ANCESTRAL_RPATH_ROOT)
 
 clean:
 	rm -rf $(BUILD_DIR)
