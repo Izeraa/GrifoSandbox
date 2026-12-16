@@ -531,3 +531,18 @@ Validação CI: execução [49876832044](https://github.com/Izeraa/GrifoSandbox/
 CI validado: [execução 49868447365](https://github.com/Izeraa/GrifoSandbox/actions/runs/49868447365), incluindo compilação C11 com `-Werror`, suíte geral, fixtures RPATH/RUNPATH e teste de biblioteca física compartilhada sob dois contextos.
 
 Esta implementação é um passo limitado de propagação contextual, não uma reprodução completa do dynamic loader e não autoriza execução.
+
+
+### Relative DT_NEEDED paths with execution context
+
+A new API, `gs_dependency_build_tree_with_working_directory`, accepts the
+intended process working directory. For a relative `DT_NEEDED` entry containing
+`/`, the analyzer joins that directory with the entry, canonicalizes the
+candidate, and applies the existing regular-file and ELF compatibility checks.
+The working directory must already exist and is canonicalized before analysis.
+
+The original `gs_dependency_build_tree` remains source-compatible and supplies
+no working directory; relative slash-containing entries therefore remain
+`UNKNOWN`. A missing candidate also remains `UNKNOWN`. This feature models
+only this path-resolution case: it does not execute code and does not claim
+complete dynamic-loader compatibility or a `READY` result.
