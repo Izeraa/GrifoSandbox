@@ -894,6 +894,37 @@ static int gs_dep_validate_library_file(const char *path)
     return valid ? 1 : -1;
 }
 
+/* Probe a DT_NEEDED value that is already an absolute pathname.
+ * Relative pathnames depend on the process working directory and remain
+ * unresolved because the tree builder has no execution-context contract. */
+static int gs_dep_probe_library_path(const char *path,
+                                     char *resolved_path,
+                                     size_t resolved_path_size)
+{
+    char canonical_path[PATH_MAX];
+    struct stat st;
+    int validation;
+    int length;
+
+    if (path == NULL || path[0] != '/' ||
+        realpath(path, canonical_path) == NULL ||
+        stat(canonical_path, &st) != 0 || !S_ISREG(st.st_mode)) {
+        return 0;
+    }
+    validation = gs_dep_validate_library_file(canonical_path);
+    if (validation != 1) {
+        return validation;
+    }
+    if (resolved_path != NULL && resolved_path_size > 0) {
+        length = snprintf(resolved_path, resolved_path_size, "%s",
+                          canonical_path);
+        if (length < 0 || (size_t)length >= resolved_path_size) {
+            return -1;
+        }
+    }
+    return 1;
+}
+
 /* Returns 1 for a compatible ELF candidate, -1 for a wrong ELF candidate,
  * and 0 when no regular candidate was found in the directory. */
 static int gs_dep_probe_library_directory(const char *directory,
@@ -1458,9 +1489,21 @@ static int gs_dep_tree_resolve_name(gs_dep_tree_context_t *context,
     size_t i;
     *incompatible = 0;
 
-    /* DT_NEEDED values containing a slash require loader token/path semantics. */
-    if (name == NULL || name[0] == '\0' || strchr(name, '/') != NULL) {
+    if (name == NULL || name[0] == '\0') {
         return 0;
+    }
+    if (strchr(name, '/') != NULL) {
+        int path_probe;
+        /* Absolute DT_NEEDED paths are used directly by the loader. Relative
+         * paths depend on the process working directory and stay UNKNOWN. */
+        if (name[0] != '/') {
+            return 0;
+        }
+        path_probe = gs_dep_probe_library_path(name, resolved, resolved_size);
+        if (path_probe < 0) {
+            *incompatible = 1;
+        }
+        return path_probe == 1 ? 1 : 0;
     }
     {
         int has_runpath = gs_dep_tree_has_search_tag(context, node_id, "DT_RUNPATH");
