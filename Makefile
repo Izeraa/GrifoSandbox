@@ -47,6 +47,10 @@ ANCESTRAL_RPATH_CONSUMER := $(ANCESTRAL_RPATH_DIR)/consumer/libgrifo_ancestral_c
 ANCESTRAL_RPATH_MIDDLE_LEAF := $(ANCESTRAL_RPATH_DIR)/middle_candidate/libgrifo_ancestral_leaf.so
 ANCESTRAL_RPATH_ROOT_LEAF := $(ANCESTRAL_RPATH_DIR)/root_candidate/libgrifo_ancestral_leaf.so
 TEST_DEPENDENCY_ANCESTRAL_RPATH := $(BUILD_DIR)/test_dependency_ancestral_rpath
+ABSOLUTE_NEEDED_DIR := $(BUILD_DIR)/absolute_needed
+ABSOLUTE_NEEDED_LIB := $(ABSOLUTE_NEEDED_DIR)/lib/libgrifo_absolute_needed.so
+ABSOLUTE_NEEDED_ROOT := $(ABSOLUTE_NEEDED_DIR)/bin/test_absolute_needed
+TEST_DEPENDENCY_ABSOLUTE_NEEDED := $(BUILD_DIR)/test_dependency_absolute_needed
 CONTEXT_CYCLE_DIR := $(EDGE_FIXTURE_DIR)/context_cycle
 CONTEXT_CYCLE_ROOT := $(CONTEXT_CYCLE_DIR)/bin/test_context_cycle_tree
 SOURCES := src/core/runtime.c src/runtime/process.c src/runtime/resource.c src/runtime/namespace.c src/runtime/user_namespace.c src/runtime/filesystem.c src/runtime/fd_manager.c src/runtime/security.c src/runtime/pid_manager.c src/runtime/dependency.c
@@ -226,6 +230,17 @@ $(ANCESTRAL_RPATH_ROOT): tests/dependency_ancestral_root.c $(ANCESTRAL_RPATH_MID
 $(TEST_DEPENDENCY_ANCESTRAL_RPATH): tests/test_dependency_ancestral_rpath.c $(LIB) $(ANCESTRAL_RPATH_ROOT) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -lsqlite3 -o $@
 
+$(ABSOLUTE_NEEDED_LIB): tests/dependency_absolute_needed.c | $(BUILD_DIR)
+	mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $< -Wl,-soname,$(abspath $(ABSOLUTE_NEEDED_LIB)) -o $@
+
+$(ABSOLUTE_NEEDED_ROOT): tests/dependency_absolute_root.c $(ABSOLUTE_NEEDED_LIB)
+	mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(ABSOLUTE_NEEDED_DIR)/lib -lgrifo_absolute_needed -o $@
+
+$(TEST_DEPENDENCY_ABSOLUTE_NEEDED): tests/test_dependency_absolute_needed.c $(LIB) $(ABSOLUTE_NEEDED_ROOT) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -lsqlite3 -o $@
+
 
 $(TEST_DEPENDENCY_GRAPH_EDGES): tests/test_dependency_graph_edges.c $(LIB) $(CONFLICT_FIXTURE_ROOT) $(CYCLE_FIXTURE_ROOT) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -lsqlite3 -o $@
@@ -233,7 +248,7 @@ $(TEST_DEPENDENCY_GRAPH_EDGES): tests/test_dependency_graph_edges.c $(LIB) $(CON
 $(TEST_DEPENDENCY): tests/test_dependency.c $(LIB) $(TEST_DEPENDENCY_FIXTURE) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(TEST_DEPENDENCY_FIXTURE) $(LIB) -Wl,-rpath,'$$ORIGIN' -lsqlite3 -o $@
 
-test: $(TEST_CORE) $(TEST_PROCESS) $(TEST_PROCFS_HELPER) $(TEST_RESOURCE) $(TEST_NAMESPACE) $(TEST_USER_NAMESPACE) $(TEST_USER_NAMESPACE_INTEGRATION) $(TEST_FILESYSTEM) $(TEST_PID_MANAGER) $(TEST_DEPENDENCY) $(TEST_DEPENDENCY_RPATH) $(TEST_DEPENDENCY_CONTEXT) $(TEST_DEPENDENCY_GRAPH_EDGES) $(CONTEXT_CYCLE_ROOT) $(TEST_DEPENDENCY_PRECEDENCE) $(TEST_DEPENDENCY_ANCESTRAL_RPATH)
+test: $(TEST_CORE) $(TEST_PROCESS) $(TEST_PROCFS_HELPER) $(TEST_RESOURCE) $(TEST_NAMESPACE) $(TEST_USER_NAMESPACE) $(TEST_USER_NAMESPACE_INTEGRATION) $(TEST_FILESYSTEM) $(TEST_PID_MANAGER) $(TEST_DEPENDENCY) $(TEST_DEPENDENCY_RPATH) $(TEST_DEPENDENCY_CONTEXT) $(TEST_DEPENDENCY_GRAPH_EDGES) $(CONTEXT_CYCLE_ROOT) $(TEST_DEPENDENCY_PRECEDENCE) $(TEST_DEPENDENCY_ANCESTRAL_RPATH) $(TEST_DEPENDENCY_ABSOLUTE_NEEDED)
 	./$(TEST_CORE)
 	./$(TEST_PROCESS) ./$(TEST_PROCFS_HELPER)
 	./$(TEST_RESOURCE)
@@ -252,6 +267,7 @@ test: $(TEST_CORE) $(TEST_PROCESS) $(TEST_PROCFS_HELPER) $(TEST_RESOURCE) $(TEST
 	./$(TEST_DEPENDENCY_PRECEDENCE) $(RPATH_PRECEDENCE_ROOT)
 	$(ANCESTRAL_RPATH_ROOT)
 	./$(TEST_DEPENDENCY_ANCESTRAL_RPATH) $(ANCESTRAL_RPATH_ROOT)
+	./$(TEST_DEPENDENCY_ABSOLUTE_NEEDED) $(ABSOLUTE_NEEDED_ROOT) $(abspath $(ABSOLUTE_NEEDED_LIB))
 
 clean:
 	rm -rf $(BUILD_DIR)
