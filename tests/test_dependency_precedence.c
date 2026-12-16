@@ -1,0 +1,45 @@
+#define _POSIX_C_SOURCE 200809L
+#include "grifo_sandbox/dependency.h"
+#include <assert.h>
+#include <sqlite3.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+int main(int argc, char **argv)
+{
+    char database_path[] = "/tmp/grifo-precedence-test-XXXXXX";
+    int fd;
+    gs_dependency_manager_t manager = {0};
+    gs_dependency_tree_result_t tree;
+    sqlite3_stmt *stmt = NULL;
+    sqlite3 *db;
+
+    assert(argc == 2);
+    fd = mkstemp(database_path);
+    assert(fd >= 0);
+    close(fd);
+    assert(unlink(database_path) == 0);
+    assert(gs_dependency_manager_open(&manager, database_path) == 0);
+    assert(gs_dependency_build_tree(&manager, "PROGRAM", "rpath-precedence",
+                                    argv[1], NULL, 0, &tree) == 0);
+    assert(tree.graph_id > 0);
+    assert(tree.status == GS_DEP_UNKNOWN);
+    db = (sqlite3 *)manager.database;
+
+    assert(sqlite3_prepare_v2(db,
+        "SELECT state, child_node_id FROM dependency_graph_edges "
+        "WHERE graph_id=?1 AND dependency_name='libgrifo_precedence_leaf.so' "
+        "ORDER BY id LIMIT 1;", -1, &stmt, NULL) == SQLITE_OK);
+    sqlite3_bind_int64(stmt, 1, tree.graph_id);
+    assert(sqlite3_step(stmt) == SQLITE_ROW);
+    assert(sqlite3_stricmp((const char *)sqlite3_column_text(stmt, 0),
+                           "UNKNOWN") == 0);
+    assert(sqlite3_column_type(stmt, 1) == SQLITE_NULL);
+    sqlite3_finalize(stmt);
+
+    gs_dependency_manager_close(&manager);
+    assert(unlink(database_path) == 0);
+    puts("test_dependency_precedence: conflicting inherited/local RPATH candidates remain UNKNOWN");
+    return 0;
+}
