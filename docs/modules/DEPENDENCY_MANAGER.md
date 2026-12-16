@@ -507,7 +507,7 @@ O Dependency Tree agora:
 - Trata candidatos distintos encontrados no conjunto de RPATH herdado/local como ambíguos (UNKNOWN), sem inventar precedência.
 - Mantém o resultado global conservador: a árvore não se torna READY.
 
-Os contextos ainda são propagados em memória durante a travessia; não existe ainda uma tabela SQLite dedicada que atribua identidade estável a cada contexto e relacione formalmente cada aresta ao contexto que a produziu. A repetição de visitas também pode gerar arestas e evidências repetidas. Essa persistência e deduplicação contextual são uma etapa posterior.
+Os contextos agora recebem uma identidade persistida em `dependency_graph_resolution_contexts`, com chave serializada por componentes prefixados pelo tamanho e estado de processamento. A tabela `dependency_graph_edge_contexts` relaciona cada aresta ao contexto que a produziu. A chave é comparada integralmente pelo SQLite; não depende de hash probabilístico. Uma visita repetida ao mesmo nó com o mesmo contexto é ignorada, enquanto um contexto diferente gera uma nova análise. As evidências ELF subjacentes ainda podem repetir-se quando o scanner é executado sob contextos diferentes; a deduplicação de evidências por contexto continua sendo uma melhoria possível.
 
 Foram adicionadas fixtures ELF de três níveis para testar o caso em que o RPATH do executável localiza a biblioteca A e é herdado para localizar a biblioteca B, e o caso inverso em que o RUNPATH do executável localiza A, mas não deve localizar B por herança. O teste também verifica os estados das arestas persistidas.
 
