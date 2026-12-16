@@ -433,3 +433,10 @@ A busca é limitada às dependências diretas de cada nó visitado. `DT_RUNPATH`
 Existem as implementações parciais descritas nas seções 16.1 a 16.4. Elas não significam que o Dependency Manager esteja funcionalmente completo nem que o gate de execução esteja ativo. Só marcar uma etapa como concluída após código, testes executados e evidências correspondentes.
 
 Consulte também Core, Process Manager, Filesystem Manager, Distribution Manager e Roadmap.
+
+
+## Nota de implementação: RPATH/RUNPATH e caminhos relativos
+
+A árvore de dependências registra `DT_RPATH` e `DT_RUNPATH` por nó ELF. A expansão de `$ORIGIN` e `${ORIGIN}` precisa partir do diretório absoluto do artefato inspecionado. Como a API pode receber caminhos relativos (por exemplo, `./build/program`), o scanner normaliza o caminho existente com `realpath()` antes de derivar o diretório de origem. A falha ao normalizar o caminho deve permanecer uma evidência não resolvida; não se deve aceitar um caminho relativo como se fosse um diretório absoluto válido para sondagem.
+
+Essa expansão não prova que o loader resolverá a dependência: ordem completa de busca, herança de RPATH, contexto de bibliotecas compartilhadas, ABI e versões de símbolos continuam sujeitos às limitações descritas acima.
