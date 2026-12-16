@@ -33,10 +33,10 @@ int main(int argc, char **argv)
     char database_path[] = "/tmp/grifo-graph-edges-XXXXXX";
     int fd;
     gs_dependency_manager_t manager = {0};
-    gs_dependency_tree_result_t conflict, cycle;
+    gs_dependency_tree_result_t conflict, cycle, context_cycle;
     sqlite3 *db;
 
-    assert(argc == 3);
+    assert(argc == 4);
     fd = mkstemp(database_path);
     assert(fd >= 0);
     close(fd);
@@ -69,8 +69,46 @@ int main(int argc, char **argv)
         "SELECT COUNT(*) FROM dependency_graph_nodes WHERE graph_id=?1 "
         "AND path LIKE '%/libgrifo_cycle_b.so';", cycle.graph_id) == 1);
 
+
+    context_cycle = build(argv[3], "context-cycle-fixture", &manager);
+    assert(context_cycle.cycle_count == 2);
+    assert(scalar(db,
+        "SELECT COUNT(*) FROM dependency_graph_edges WHERE graph_id=?1 "
+        "AND state='CYCLE';", context_cycle.graph_id) == 2);
+    assert(scalar(db,
+        "SELECT COUNT(*) FROM dependency_graph_nodes WHERE graph_id=?1 "
+        "AND path LIKE '%/cycle/libgrifo_cycle_a.so';",
+        context_cycle.graph_id) == 1);
+    assert(scalar(db,
+        "SELECT COUNT(*) FROM dependency_graph_nodes WHERE graph_id=?1 "
+        "AND path LIKE '%/cycle/libgrifo_cycle_b.so';",
+        context_cycle.graph_id) == 1);
+    assert(scalar(db,
+        "SELECT COUNT(*) FROM dependency_graph_resolution_contexts c "
+        "JOIN dependency_graph_nodes n ON n.id=c.node_id "
+        "WHERE c.graph_id=?1 AND n.path LIKE '%/cycle/libgrifo_cycle_a.so';",
+        context_cycle.graph_id) == 2);
+    assert(scalar(db,
+        "SELECT COUNT(*) FROM dependency_graph_resolution_contexts c "
+        "JOIN dependency_graph_nodes n ON n.id=c.node_id "
+        "WHERE c.graph_id=?1 AND n.path LIKE '%/cycle/libgrifo_cycle_b.so';",
+        context_cycle.graph_id) == 2);
+    assert(scalar(db,
+        "SELECT COUNT(DISTINCT ec.context_id) "
+        "FROM dependency_graph_edges e "
+        "JOIN dependency_graph_nodes p ON p.id=e.parent_node_id "
+        "JOIN dependency_graph_edge_contexts ec ON ec.edge_id=e.id "
+        "WHERE e.graph_id=?1 AND e.state='CYCLE' "
+        "AND p.path LIKE '%/cycle/libgrifo_cycle_b.so';",
+        context_cycle.graph_id) == 2);
+    assert(scalar(db,
+        "SELECT COUNT(*) FROM dependency_graph_edges e "
+        "JOIN dependency_graph_edge_contexts ec ON ec.edge_id=e.id "
+        "WHERE e.graph_id=?1 AND e.state='CYCLE';",
+        context_cycle.graph_id) == 2);
+
     gs_dependency_manager_close(&manager);
     assert(unlink(database_path) == 0);
-    puts("test_dependency_graph_edges: conflicting SONAMEs remain UNKNOWN; physical cycle terminates");
+    puts("test_dependency_graph_edges: SONAME ambiguity, physical cycles, and context-specific cycles verified");
     return 0;
 }

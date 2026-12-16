@@ -1,0 +1,1 @@
+extern int grifo_cycle_branch_a(void);\nextern int grifo_cycle_branch_c(void);\nint main(void) { return grifo_cycle_branch_a() + grifo_cycle_branch_c() == 0; }\n
