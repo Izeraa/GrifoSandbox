@@ -224,7 +224,7 @@ Limites de segurança e recursos da primeira versão:
 - Cada grafo tem identificador persistente e contagens consultáveis após a construção.
 - Resultados permanecem UNKNOWN mesmo quando todas as arestas diretas são resolvidas.
 
-Limitações: a árvore segue apenas `DT_NEEDED`; nomes contendo barra, expansão de tokens do loader, `ld.so.cache`, RPATH/RUNPATH, `LD_LIBRARY_PATH`, hwcaps, dependências condicionais, `dlopen`, plugins, ABI e versões de símbolos ainda não são resolvidos. A árvore é um mapa de evidências e candidatos, não uma garantia de que o programa carregará corretamente.
+Limitações: a árvore segue apenas `DT_NEEDED`. SONAMEs sem barra usam a resolução parcial documentada adiante; caminhos absolutos em `DT_NEEDED` são normalizados e inspecionados diretamente. Caminhos relativos contendo barra permanecem UNKNOWN porque dependem do diretório de trabalho do processo. Expansão de tokens além de `$ORIGIN`, `ld.so.cache`, `LD_LIBRARY_PATH`, hwcaps, dependências condicionais, `dlopen`, plugins, ABI e versões de símbolos ainda não são resolvidos. A árvore é um mapa de evidências e candidatos, não uma garantia de que o programa carregará corretamente.
 
 ## 9. Contrato com o Core
 
@@ -427,7 +427,7 @@ A resolução da árvore agora consulta esses caminhos por nó, com esta preced�
 
 A busca é limitada às dependências diretas de cada nó visitado. O analisador preserva o contexto `DT_RPATH` herdado, prioriza o RPATH local do objeto solicitante quando aplicável e percorre os RPATHs herdados do ancestral mais próximo para o mais distante. O `DT_RUNPATH` local é usado apenas para dependências diretas e não é propagado. Os diretórios extras do chamador são uma lista explícita do Grifo, não uma reprodução integral de `LD_LIBRARY_PATH`. A ordem completa do dynamic loader ainda não é reproduzida; ambiguidades não resolvidas permanecem UNKNOWN.
 
-**Limitações:** não interpreta `$LIB`, `$PLATFORM`, `DF_ORIGIN`, cache do loader, secure-execution, hwcaps, a ordem completa de busca, todas as combinações de múltiplos RPATHs herdados, versões de símbolos ou ABI. Também não resolve dependências com barra em `DT_NEEDED`. Encontrar um ELF64 x86_64 ET_DYN é apenas evidência de candidato; não comprova compatibilidade completa com o loader. O resultado permanece UNKNOWN (ou INCOMPATIBLE quando aplicável), nunca READY.
+**Limitações:** não interpreta `$LIB`, `$PLATFORM`, `DF_ORIGIN`, cache do loader, secure-execution, hwcaps, a ordem completa de busca, todas as combinações de múltiplos RPATHs herdados, versões de símbolos ou ABI. Caminhos relativos contendo barra em `DT_NEEDED` permanecem UNKNOWN por dependerem do diretório de trabalho. Caminhos absolutos são inspecionados diretamente, mas encontrar um ELF64 x86_64 ET_DYN continua sendo apenas evidência de candidato; não comprova compatibilidade completa com o loader. O resultado permanece UNKNOWN (ou INCOMPATIBLE quando aplicável), nunca READY.
 ## 16.5 Estado real
 
 Existem as implementações parciais descritas nas seções 16.1 a 16.4. Elas não significam que o Dependency Manager esteja funcionalmente completo nem que o gate de execução esteja ativo. Só marcar uma etapa como concluída após código, testes executados e evidências correspondentes.
