@@ -1176,6 +1176,7 @@ typedef struct gs_dep_tree_context {
     char graph_key[32];
     const char *const *search_paths;
     size_t search_path_count;
+    const char *working_directory;
     gs_dependency_tree_result_t *result;
     size_t context_visits;
 } gs_dep_tree_context_t;
@@ -1494,12 +1495,19 @@ static int gs_dep_tree_resolve_name(gs_dep_tree_context_t *context,
     }
     if (strchr(name, '/') != NULL) {
         int path_probe;
-        /* Absolute DT_NEEDED paths are used directly by the loader. Relative
-         * paths depend on the process working directory and stay UNKNOWN. */
+        /* Absolute DT_NEEDED paths are used directly. Relative paths containing
+         * '/' are interpreted against the explicitly supplied process cwd. */
         if (name[0] != '/') {
-            return 0;
+            char candidate[PATH_MAX];
+            int written;
+            if (context->working_directory == NULL) return 0;
+            written = snprintf(candidate, sizeof(candidate), "%s/%s",
+                               context->working_directory, name);
+            if (written < 0 || (size_t)written >= sizeof(candidate)) return 0;
+            path_probe = gs_dep_probe_library_path(candidate, resolved, resolved_size);
+        } else {
+            path_probe = gs_dep_probe_library_path(name, resolved, resolved_size);
         }
-        path_probe = gs_dep_probe_library_path(name, resolved, resolved_size);
         if (path_probe < 0) {
             *incompatible = 1;
         }
@@ -1913,11 +1921,12 @@ static int gs_dep_tree_visit(gs_dep_tree_context_t *context,
     return 0;
 }
 
-int gs_dependency_build_tree(
+int gs_dependency_build_tree_with_working_directory(
     gs_dependency_manager_t *manager,
     const char *consumer_kind,
     const char *consumer_id,
     const char *root_path,
+    const char *working_directory,
     const char *const *search_paths,
     size_t search_path_count,
     gs_dependency_tree_result_t *result)
@@ -1925,6 +1934,8 @@ int gs_dependency_build_tree(
     sqlite3 *db;
     sqlite3_stmt *stmt = NULL;
     gs_dep_tree_context_t context;
+    char canonical_working_directory[PATH_MAX];
+    struct stat working_directory_stat;
     int64_t root_node_id = 0;
     int created = 0;
     int rc;
@@ -1943,6 +1954,14 @@ int gs_dependency_build_tree(
             return -1;
         }
     }
+    if (working_directory != NULL) {
+        if (working_directory[0] == '\0' ||
+            realpath(working_directory, canonical_working_directory) == NULL ||
+            stat(canonical_working_directory, &working_directory_stat) != 0 ||
+            !S_ISDIR(working_directory_stat.st_mode)) {
+            return -1;
+        }
+    }
     memset(result, 0, sizeof(*result));
     result->status = GS_DEP_UNKNOWN;
     db = (sqlite3 *)manager->database;
@@ -1950,6 +1969,8 @@ int gs_dependency_build_tree(
     context.db = db;
     context.search_paths = search_paths;
     context.search_path_count = search_path_count;
+    context.working_directory = working_directory != NULL ?
+                               canonical_working_directory : NULL;
     context.result = result;
 
     rc = sqlite3_prepare_v2(db,
@@ -2000,6 +2021,20 @@ int gs_dependency_build_tree(
     rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
     return rc == SQLITE_DONE ? 0 : -1;
+}
+
+int gs_dependency_build_tree(
+    gs_dependency_manager_t *manager,
+    const char *consumer_kind,
+    const char *consumer_id,
+    const char *root_path,
+    const char *const *search_paths,
+    size_t search_path_count,
+    gs_dependency_tree_result_t *result)
+{
+    return gs_dependency_build_tree_with_working_directory(
+        manager, consumer_kind, consumer_id, root_path, NULL,
+        search_paths, search_path_count, result);
 }
 
 int gs_dependency_tree_get_counts(gs_dependency_manager_t *manager,
