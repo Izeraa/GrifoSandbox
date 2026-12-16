@@ -191,10 +191,10 @@ $(RPATH_PRECEDENCE_INHERITED): tests/dependency_precedence_leaf_inherited.c | $(
 	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $< -Wl,-soname,libgrifo_precedence_leaf.so -o $@
 
 $(RPATH_PRECEDENCE_MIDDLE): tests/dependency_precedence_middle.c $(RPATH_PRECEDENCE_LOCAL)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $< -L$(RPATH_PRECEDENCE_DIR)/local -lgrifo_precedence_leaf -Wl,--disable-new-dtags -Wl,-rpath,'$ORIGIN/../local' -Wl,-soname,libgrifo_precedence_middle.so -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $< -L$(RPATH_PRECEDENCE_DIR)/local -lgrifo_precedence_leaf -Wl,--disable-new-dtags -Wl,-rpath,'$$ORIGIN/../local' -Wl,-soname,libgrifo_precedence_middle.so -o $@
 
 $(RPATH_PRECEDENCE_ROOT): tests/dependency_precedence_root.c $(RPATH_PRECEDENCE_MIDDLE) $(RPATH_PRECEDENCE_INHERITED)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(RPATH_PRECEDENCE_DIR)/middle -lgrifo_precedence_middle -Wl,-rpath-link,$(RPATH_PRECEDENCE_DIR)/local -Wl,--disable-new-dtags -Wl,-rpath,'$ORIGIN/../middle:$ORIGIN/../inherited' -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(RPATH_PRECEDENCE_DIR)/middle -lgrifo_precedence_middle -Wl,-rpath-link,$(RPATH_PRECEDENCE_DIR)/local -Wl,--disable-new-dtags -Wl,-rpath,'$$ORIGIN/../middle:$$ORIGIN/../inherited' -o $@
 
 $(TEST_DEPENDENCY_PRECEDENCE): tests/test_dependency_precedence.c $(LIB) $(RPATH_PRECEDENCE_ROOT) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -lsqlite3 -o $@
