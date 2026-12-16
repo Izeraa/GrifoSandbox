@@ -4,7 +4,7 @@
 
 ## 1. Objetivo
 
-O Distribution Manager administra ambientes e distribuições locais do Grifo Sandbox. A direção arquitetural agora inclui avaliar um rootfs Debian comum, com APT/dpkg próprios, sobre o qual perfis de ferramentas poderão ser preparados. O modelo de distribuições artificiais independentes continua como alternativa para ferramentas que precisem de empacotamento separado.
+O Distribution Manager administra ambientes e distribuições locais do Grifo Sandbox. Ele preserva distribuições de processos especializadas e independentes, como Rust, Python e GCC, e distingue Debian como um ambiente Linux especial de propósito geral, baseado em rootfs próprio. Debian não é uma base comum obrigatória para as distribuições de processos e não inicia um gerenciador completo de distribuições Linux. APT/dpkg, quando integrados futuramente, deverão operar somente dentro do rootfs Debian.
 
 Uma distribuição não é uma distribuição Linux completa nem precisa ser um sistema operacional. É um pacote organizado de ferramentas, bibliotecas e arquivos necessários para disponibilizar um ambiente específico.
 
