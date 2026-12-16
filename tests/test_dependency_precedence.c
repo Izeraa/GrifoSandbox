@@ -46,6 +46,6 @@ int main(int argc, char **argv)
 
     gs_dependency_manager_close(&manager);
     assert(unlink(database_path) == 0);
-    puts("test_dependency_precedence: glibc local RPATH precedence matched; inherited conflict stays conservative");
+    puts("test_dependency_precedence: analyzer selected the same local RPATH candidate as glibc");
     return 0;
 }

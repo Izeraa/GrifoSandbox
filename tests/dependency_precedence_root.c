@@ -5,5 +5,5 @@ int main(void) {
     if (value == 41) puts("GLIBC_RPATH_PRECEDENCE=LOCAL");
     else if (value == 42) puts("GLIBC_RPATH_PRECEDENCE=INHERITED");
     else { printf("GLIBC_RPATH_PRECEDENCE=UNEXPECTED:%d\n", value); return 1; }
-    return 0;
+    return value == 41 ? 0 : 1;
 }
