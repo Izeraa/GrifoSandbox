@@ -1335,38 +1335,40 @@ static int gs_dep_tree_resolve_name(gs_dep_tree_context_t *context,
 
         /* Probe inherited and local RPATH candidates without guessing their
          * relative precedence. Distinct matches are ambiguous and stay UNKNOWN. */
-        if (has_runpath == 0) {
+        {
             char local_paths[GS_DEP_TREE_MAX_CONTEXT_PATHS][PATH_MAX];
             const char *candidates[GS_DEP_TREE_MAX_CONTEXT_PATHS * 2U];
             size_t candidate_count = 0, local_count = 0, j;
             sqlite3_stmt *path_stmt = NULL;
-            int path_rc;
+            int path_rc = SQLITE_DONE;
             for (j = 0; j < inherited_count; ++j) {
                 if (candidate_count >= GS_DEP_TREE_MAX_CONTEXT_PATHS * 2U)
                     return 0;
                 candidates[candidate_count++] = inherited_paths[j];
             }
-            path_rc = sqlite3_prepare_v2(context->db,
-                "SELECT expanded_path FROM dependency_graph_search_paths "
-                "WHERE graph_id=?1 AND node_id=?2 AND tag='DT_RPATH' "
-                "AND state='PROBE_PATH' ORDER BY id;",
-                -1, &path_stmt, NULL);
-            if (path_rc != SQLITE_OK) return -1;
-            sqlite3_bind_int64(path_stmt, 1, context->graph_id);
-            sqlite3_bind_int64(path_stmt, 2, node_id);
-            while ((path_rc = sqlite3_step(path_stmt)) == SQLITE_ROW) {
-                const unsigned char *raw = sqlite3_column_text(path_stmt, 0);
-                if (local_count >= GS_DEP_TREE_MAX_CONTEXT_PATHS ||
-                    candidate_count >= GS_DEP_TREE_MAX_CONTEXT_PATHS * 2U) {
-                    sqlite3_finalize(path_stmt);
-                    return 0;
+            if (has_runpath == 0) {
+                path_rc = sqlite3_prepare_v2(context->db,
+                    "SELECT expanded_path FROM dependency_graph_search_paths "
+                    "WHERE graph_id=?1 AND node_id=?2 AND tag='DT_RPATH' "
+                    "AND state='PROBE_PATH' GROUP BY expanded_path ORDER BY MIN(id);",
+                    -1, &path_stmt, NULL);
+                if (path_rc != SQLITE_OK) return -1;
+                sqlite3_bind_int64(path_stmt, 1, context->graph_id);
+                sqlite3_bind_int64(path_stmt, 2, node_id);
+                while ((path_rc = sqlite3_step(path_stmt)) == SQLITE_ROW) {
+                    const unsigned char *raw = sqlite3_column_text(path_stmt, 0);
+                    if (local_count >= GS_DEP_TREE_MAX_CONTEXT_PATHS ||
+                        candidate_count >= GS_DEP_TREE_MAX_CONTEXT_PATHS * 2U) {
+                        sqlite3_finalize(path_stmt);
+                        return 0;
+                    }
+                    (void)snprintf(local_paths[local_count], PATH_MAX, "%s",
+                                   raw != NULL ? (const char *)raw : "");
+                    candidates[candidate_count++] = local_paths[local_count++];
                 }
-                (void)snprintf(local_paths[local_count], PATH_MAX, "%s",
-                               raw != NULL ? (const char *)raw : "");
-                candidates[candidate_count++] = local_paths[local_count++];
+                sqlite3_finalize(path_stmt);
+                if (path_rc != SQLITE_DONE) return -1;
             }
-            sqlite3_finalize(path_stmt);
-            if (path_rc != SQLITE_DONE) return -1;
             {
                 char selected[PATH_MAX] = "";
                 int selected_once = 0, ambiguous = 0;
@@ -1595,7 +1597,7 @@ static int gs_dep_tree_visit(gs_dep_tree_context_t *context,
                     path_rc = sqlite3_prepare_v2(context->db,
                         "SELECT expanded_path FROM dependency_graph_search_paths "
                         "WHERE graph_id=?1 AND node_id=?2 AND tag='DT_RPATH' "
-                        "AND state='PROBE_PATH' ORDER BY id;",
+                        "AND state='PROBE_PATH' GROUP BY expanded_path ORDER BY MIN(id);",
                         -1, &path_stmt, NULL);
                     if (path_rc != SQLITE_OK) { rc = SQLITE_ERROR; break; }
                     sqlite3_bind_int64(path_stmt, 1, context->graph_id);
