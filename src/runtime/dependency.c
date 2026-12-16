@@ -902,6 +902,7 @@ static int gs_dep_probe_library_directory(const char *directory,
                                          size_t resolved_path_size)
 {
     char candidate[PATH_MAX];
+    char canonical_path[PATH_MAX];
     struct stat st;
     int length;
     int validation;
@@ -912,12 +913,18 @@ static int gs_dep_probe_library_directory(const char *directory,
     }
     length = snprintf(candidate, sizeof(candidate), "%s/%s", directory, name);
     if (length < 0 || (size_t)length >= sizeof(candidate) ||
-        stat(candidate, &st) != 0 || !S_ISREG(st.st_mode)) {
+        realpath(candidate, canonical_path) == NULL ||
+        stat(canonical_path, &st) != 0 || !S_ISREG(st.st_mode)) {
         return 0;
     }
-    validation = gs_dep_validate_library_file(candidate);
+    /*
+     * A shared object may be reached through different RPATH directories
+     * containing '..' components or symlinks. Store its canonical path so
+     * the graph has one physical node and keeps resolution contexts separate.
+     */
+    validation = gs_dep_validate_library_file(canonical_path);
     if (validation == 1 && resolved_path != NULL && resolved_path_size > 0) {
-        (void)snprintf(resolved_path, resolved_path_size, "%s", candidate);
+        (void)snprintf(resolved_path, resolved_path_size, "%s", canonical_path);
     }
     return validation;
 }
