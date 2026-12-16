@@ -416,7 +416,7 @@ A API `gs_dependency_build_tree()` persiste grafos em `dependency_graphs`, `depe
 
 ## 16.4 ELF Search Path Analyzer e resolução inicial
 
-A árvore inspeciona `DT_RPATH` e `DT_RUNPATH` em cada ELF analisado e persiste os componentes em `dependency_graph_search_paths`, associados ao nó e ao grafo. O schema SQLite usa `user_version=3`. Cada componente guarda a tag original, o texto declarado, a expansão e um estado (`PROBE_PATH` ou `UNSUPPORTED`). A expansão cobre `$ORIGIN` e `${ORIGIN}`; caminhos absolutos sem tokens também podem ser sondados. Componentes vazios, relativos e tokens dinâmicos não reconhecidos permanecem registrados como não suportados.
+A árvore inspeciona `DT_RPATH` e `DT_RUNPATH` em cada ELF analisado e persiste os componentes em `dependency_graph_search_paths`, associados ao nó e ao grafo. O schema SQLite usa `user_version=4`; a migração v4 adiciona `dependency_graph_resolution_contexts` e `dependency_graph_edge_contexts`. Cada componente guarda a tag original, o texto declarado, a expansão e um estado (`PROBE_PATH` ou `UNSUPPORTED`). A expansão cobre `$ORIGIN` e `${ORIGIN}`; caminhos absolutos sem tokens também podem ser sondados. Componentes vazios, relativos e tokens dinâmicos não reconhecidos permanecem registrados como não suportados.
 
 A resolução da árvore agora consulta esses caminhos por nó:
 1. Se o ELF possui `DT_RUNPATH`, seu `DT_RPATH` é ignorado.
@@ -509,8 +509,8 @@ O Dependency Tree agora:
 
 Os contextos agora recebem uma identidade persistida em `dependency_graph_resolution_contexts`, com chave serializada por componentes prefixados pelo tamanho e estado de processamento. A tabela `dependency_graph_edge_contexts` relaciona cada aresta ao contexto que a produziu. A chave é comparada integralmente pelo SQLite; não depende de hash probabilístico. Uma visita repetida ao mesmo nó com o mesmo contexto é ignorada, enquanto um contexto diferente gera uma nova análise. As evidências ELF subjacentes ainda podem repetir-se quando o scanner é executado sob contextos diferentes; a deduplicação de evidências por contexto continua sendo uma melhoria possível.
 
-Foram adicionadas fixtures ELF de três níveis para testar o caso em que o RPATH do executável localiza a biblioteca A e é herdado para localizar a biblioteca B, e o caso inverso em que o RUNPATH do executável localiza A, mas não deve localizar B por herança. O teste também verifica os estados das arestas persistidas.
+Foram adicionadas fixtures ELF de três níveis para testar o caso em que o RPATH do executável localiza a biblioteca A e é herdado para localizar a biblioteca B, e o caso inverso em que o RUNPATH do executável localiza A, mas não deve localizar B por herança. O CI executa a fixture RPATH com o loader glibc (sucesso esperado), executa a fixture RUNPATH esperando a falha de carregamento de B e verifica os estados das arestas e os vínculos de contexto persistidos no SQLite. Essa comparação diferencial básica passou no CI.
 
-A ordem completa de múltiplos RPATHs herdados ainda não é declarada compatível com glibc. Quando diretórios candidatos diferentes oferecem o mesmo SONAME, o analisador retorna UNKNOWN. A comparação diferencial com o loader glibc, cenários de caminhos conflitantes, bibliotecas compartilhadas por cadeias diferentes e ciclos continuam obrigatórios antes de considerar essa parte concluída.
+A ordem completa de múltiplos RPATHs herdados ainda não é declarada compatível com glibc. Quando diretórios candidatos diferentes oferecem o mesmo SONAME, o analisador retorna UNKNOWN. Cenários de caminhos conflitantes, bibliotecas compartilhadas alcançadas por cadeias diferentes com contextos diferentes e ciclos com contextos alternativos continuam obrigatórios antes de considerar essa parte concluída.
 
 Esta implementação é um primeiro passo limitado de propagação contextual, não uma reprodução completa do dynamic loader e não autoriza execução.
