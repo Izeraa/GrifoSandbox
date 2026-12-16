@@ -495,6 +495,22 @@ Sempre que possível, os testes devem comparar o candidato escolhido pelo analis
 
 ### 17.5 Estado de implementação
 
-**Ainda não implementado.** O código atual resolve RPATH/RUNPATH por nó e não mantém contextos herdados. A aresta SHARED não significa que o nó foi verificado sob todos os contextos possíveis. Até a implementação e os testes desta seção, resultados que dependam de herança de RPATH devem permanecer UNKNOWN.
+**Implementação inicial de propagação adicionada; validação diferencial ainda pendente.**
 
-Esta seção é um contrato de implementação e teste; não altera o comportamento atual nem declara a resolução completa do dynamic loader.
+O Dependency Tree agora:
+
+- Propaga os diretórios `DT_RPATH` utilizáveis dos ancestrais para os descendentes.
+- Não propaga o `DT_RUNPATH` do objeto pai.
+- Preserva RPATH herdado ao atravessar um objeto que possui RUNPATH próprio.
+- Reanalisa um nó físico compartilhado quando ele é alcançado por outra cadeia, em vez de assumir que a primeira visita cobre todos os contextos.
+- Limita a travessia contextual a 16.384 visitas e a 256 diretórios herdados por contexto.
+- Trata candidatos distintos encontrados no conjunto de RPATH herdado/local como ambíguos (UNKNOWN), sem inventar precedência.
+- Mantém o resultado global conservador: a árvore não se torna READY.
+
+Os contextos ainda são propagados em memória durante a travessia; não existe ainda uma tabela SQLite dedicada que atribua identidade estável a cada contexto e relacione formalmente cada aresta ao contexto que a produziu. A repetição de visitas também pode gerar arestas e evidências repetidas. Essa persistência e deduplicação contextual são uma etapa posterior.
+
+Foram adicionadas fixtures ELF de três níveis para testar o caso em que o RPATH do executável localiza a biblioteca A e é herdado para localizar a biblioteca B, e o caso inverso em que o RUNPATH do executável localiza A, mas não deve localizar B por herança. O teste também verifica os estados das arestas persistidas.
+
+A ordem completa de múltiplos RPATHs herdados ainda não é declarada compatível com glibc. Quando diretórios candidatos diferentes oferecem o mesmo SONAME, o analisador retorna UNKNOWN. A comparação diferencial com o loader glibc, cenários de caminhos conflitantes, bibliotecas compartilhadas por cadeias diferentes e ciclos continuam obrigatórios antes de considerar essa parte concluída.
+
+Esta implementação é um primeiro passo limitado de propagação contextual, não uma reprodução completa do dynamic loader e não autoriza execução.
