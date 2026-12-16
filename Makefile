@@ -29,6 +29,11 @@ CONTEXT_LIB_A := $(CONTEXT_FIXTURE_DIR)/libA/libgrifo_context_a.so
 CONTEXT_LIB_C := $(CONTEXT_FIXTURE_DIR)/libC/libgrifo_context_c.so
 CONTEXT_FIXTURE_ROOT := $(CONTEXT_FIXTURE_DIR)/bin/test_context_tree
 TEST_DEPENDENCY_CONTEXT := $(BUILD_DIR)/test_dependency_context
+EDGE_FIXTURE_DIR := $(BUILD_DIR)/edge_fixture
+CONFLICT_FIXTURE_ROOT := $(EDGE_FIXTURE_DIR)/bin/test_conflict_tree
+CYCLE_FIXTURE_ROOT := $(EDGE_FIXTURE_DIR)/bin/test_cycle_tree
+CYCLE_FIXTURE_STAMP := $(EDGE_FIXTURE_DIR)/cycle_fixture.stamp
+TEST_DEPENDENCY_GRAPH_EDGES := $(BUILD_DIR)/test_dependency_graph_edges
 SOURCES := src/core/runtime.c src/runtime/process.c src/runtime/resource.c src/runtime/namespace.c src/runtime/user_namespace.c src/runtime/filesystem.c src/runtime/fd_manager.c src/runtime/security.c src/runtime/pid_manager.c src/runtime/dependency.c
 OBJECTS := $(BUILD_DIR)/runtime.o $(BUILD_DIR)/process.o $(BUILD_DIR)/resource.o $(BUILD_DIR)/namespace.o $(BUILD_DIR)/user_namespace.o $(BUILD_DIR)/filesystem.o $(BUILD_DIR)/fd_manager.o $(BUILD_DIR)/security.o $(BUILD_DIR)/pid_manager.o $(BUILD_DIR)/dependency.o
 
@@ -141,10 +146,29 @@ $(CONTEXT_FIXTURE_ROOT): tests/dependency_context_root.c $(CONTEXT_LIB_A) $(CONT
 $(TEST_DEPENDENCY_CONTEXT): tests/test_dependency_context.c $(LIB) $(CONTEXT_FIXTURE_ROOT) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -lsqlite3 -o $@
 
+$(CONFLICT_FIXTURE_ROOT): tests/dependency_conflict_one.c tests/dependency_conflict_two.c tests/dependency_conflict_root.c | $(BUILD_DIR)
+	mkdir -p $(EDGE_FIXTURE_DIR)/conflictA $(EDGE_FIXTURE_DIR)/conflictB $(EDGE_FIXTURE_DIR)/bin
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared tests/dependency_conflict_one.c -Wl,-soname,libgrifo_conflict.so -o $(EDGE_FIXTURE_DIR)/conflictA/libgrifo_conflict.so
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared tests/dependency_conflict_two.c -Wl,-soname,libgrifo_conflict.so -o $(EDGE_FIXTURE_DIR)/conflictB/libgrifo_conflict.so
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/dependency_conflict_root.c -L$(EDGE_FIXTURE_DIR)/conflictA -lgrifo_conflict -Wl,--disable-new-dtags -Wl,-rpath,'$$ORIGIN/../conflictA:$$ORIGIN/../conflictB' -o $@
+
+$(CYCLE_FIXTURE_STAMP): tests/dependency_cycle_a.c tests/dependency_cycle_b.c | $(BUILD_DIR)
+	mkdir -p $(EDGE_FIXTURE_DIR)/cycle $(EDGE_FIXTURE_DIR)/bin
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared tests/dependency_cycle_a.c -Wl,-soname,libgrifo_cycle_a.so -o $(EDGE_FIXTURE_DIR)/cycle/libgrifo_cycle_a.so
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared tests/dependency_cycle_b.c -L$(EDGE_FIXTURE_DIR)/cycle -lgrifo_cycle_a -Wl,-soname,libgrifo_cycle_b.so -o $(EDGE_FIXTURE_DIR)/cycle/libgrifo_cycle_b.so
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared tests/dependency_cycle_a.c -L$(EDGE_FIXTURE_DIR)/cycle -lgrifo_cycle_b -Wl,-soname,libgrifo_cycle_a.so -o $(EDGE_FIXTURE_DIR)/cycle/libgrifo_cycle_a.so
+	touch $@
+
+$(CYCLE_FIXTURE_ROOT): tests/dependency_cycle_root.c $(CYCLE_FIXTURE_STAMP)
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/dependency_cycle_root.c -L$(EDGE_FIXTURE_DIR)/cycle -lgrifo_cycle_a -Wl,-rpath-link,$(EDGE_FIXTURE_DIR)/cycle -Wl,--disable-new-dtags -Wl,-rpath,'$$ORIGIN/../cycle' -o $@
+
+$(TEST_DEPENDENCY_GRAPH_EDGES): tests/test_dependency_graph_edges.c $(LIB) $(CONFLICT_FIXTURE_ROOT) $(CYCLE_FIXTURE_ROOT) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -lsqlite3 -o $@
+
 $(TEST_DEPENDENCY): tests/test_dependency.c $(LIB) $(TEST_DEPENDENCY_FIXTURE) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(TEST_DEPENDENCY_FIXTURE) $(LIB) -Wl,-rpath,'$$ORIGIN' -lsqlite3 -o $@
 
-test: $(TEST_CORE) $(TEST_PROCESS) $(TEST_PROCFS_HELPER) $(TEST_RESOURCE) $(TEST_NAMESPACE) $(TEST_USER_NAMESPACE) $(TEST_USER_NAMESPACE_INTEGRATION) $(TEST_FILESYSTEM) $(TEST_PID_MANAGER) $(TEST_DEPENDENCY) $(TEST_DEPENDENCY_RPATH) $(TEST_DEPENDENCY_CONTEXT)
+test: $(TEST_CORE) $(TEST_PROCESS) $(TEST_PROCFS_HELPER) $(TEST_RESOURCE) $(TEST_NAMESPACE) $(TEST_USER_NAMESPACE) $(TEST_USER_NAMESPACE_INTEGRATION) $(TEST_FILESYSTEM) $(TEST_PID_MANAGER) $(TEST_DEPENDENCY) $(TEST_DEPENDENCY_RPATH) $(TEST_DEPENDENCY_CONTEXT) $(TEST_DEPENDENCY_GRAPH_EDGES)
 	./$(TEST_CORE)
 	./$(TEST_PROCESS) ./$(TEST_PROCFS_HELPER)
 	./$(TEST_RESOURCE)
@@ -158,6 +182,7 @@ test: $(TEST_CORE) $(TEST_PROCESS) $(TEST_PROCFS_HELPER) $(TEST_RESOURCE) $(TEST
 	! $(RUNPATH_FIXTURE_ROOT)
 	./$(TEST_DEPENDENCY_RPATH) $(RPATH_FIXTURE_ROOT) $(RUNPATH_FIXTURE_ROOT)
 	./$(TEST_DEPENDENCY_CONTEXT) $(CONTEXT_FIXTURE_ROOT)
+	./$(TEST_DEPENDENCY_GRAPH_EDGES) $(CONFLICT_FIXTURE_ROOT) $(CYCLE_FIXTURE_ROOT)
 
 clean:
 	rm -rf $(BUILD_DIR)
