@@ -125,7 +125,15 @@ static const char *gs_dep_schema =
     " node_id INTEGER NOT NULL REFERENCES dependency_graph_nodes(id),"
     " tag TEXT NOT NULL, raw_path TEXT NOT NULL, expanded_path TEXT, state TEXT NOT NULL);"
     "CREATE INDEX IF NOT EXISTS idx_dep_graph_search_paths_node ON dependency_graph_search_paths(graph_id,node_id);"
-    "PRAGMA user_version=3;";
+    "CREATE TABLE IF NOT EXISTS dependency_graph_resolution_contexts ("
+    " id INTEGER PRIMARY KEY, graph_id INTEGER NOT NULL REFERENCES dependency_graphs(id) ON DELETE CASCADE,"
+    " node_id INTEGER NOT NULL REFERENCES dependency_graph_nodes(id),"
+    " context_key TEXT NOT NULL, state TEXT NOT NULL,"
+    " created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),"
+    " UNIQUE(graph_id,node_id,context_key));"
+    "CREATE INDEX IF NOT EXISTS idx_dep_graph_contexts_node"
+    " ON dependency_graph_resolution_contexts(graph_id,node_id);"
+    "PRAGMA user_version=4;";
 
 static int gs_dep_get_source(sqlite3 *db, const char *key,
                              const char *type, int64_t *source_id)
@@ -1143,6 +1151,102 @@ static int gs_dep_tree_evidence_cursor(sqlite3 *db, int64_t *cursor)
     return -1;
 }
 
+static int gs_dep_tree_append_context_component(char *key,
+                                               size_t key_size,
+                                               size_t *used,
+                                               const char *value)
+{
+    size_t length = strlen(value);
+    int prefix = snprintf(key + *used, key_size - *used, "%zu:", length);
+    if (prefix < 0 || (size_t)prefix >= key_size - *used ||
+        length >= key_size - *used - (size_t)prefix) {
+        return -1;
+    }
+    *used += (size_t)prefix;
+    memcpy(key + *used, value, length);
+    *used += length;
+    key[*used] = '\0';
+    return 0;
+}
+
+/*
+ * Persist an exact, length-prefixed resolution context. Returning zero means
+ * this node/context pair was already processed; one means it is new.
+ */
+static int gs_dep_tree_register_context(gs_dep_tree_context_t *context,
+                                        int64_t node_id,
+                                        const char *path,
+                                        const char *const *inherited_paths,
+                                        size_t inherited_count,
+                                        int64_t *context_id)
+{
+    sqlite3_stmt *stmt = NULL;
+    size_t key_size = 1, used = 0, i;
+    char *key = NULL;
+    int rc, is_new;
+
+    key_size += strlen(path) + 32U;
+    for (i = 0; i < inherited_count; ++i) {
+        size_t length = strlen(inherited_paths[i]);
+        if (length > SIZE_MAX - key_size - 32U) return -1;
+        key_size += length + 32U;
+    }
+    if (key_size > 2U * 1024U * 1024U) return -1;
+    key = calloc(key_size, 1);
+    if (key == NULL) return -1;
+    if (gs_dep_tree_append_context_component(key, key_size, &used, path) != 0) {
+        free(key);
+        return -1;
+    }
+    for (i = 0; i < inherited_count; ++i) {
+        if (gs_dep_tree_append_context_component(key, key_size, &used,
+                                                  inherited_paths[i]) != 0) {
+            free(key);
+            return -1;
+        }
+    }
+
+    rc = sqlite3_prepare_v2(context->db,
+        "INSERT OR IGNORE INTO dependency_graph_resolution_contexts"
+        "(graph_id,node_id,context_key,state) VALUES(?1,?2,?3,'VISITING');",
+        -1, &stmt, NULL);
+    if (rc != SQLITE_OK) {
+        free(key);
+        return -1;
+    }
+    sqlite3_bind_int64(stmt, 1, context->graph_id);
+    sqlite3_bind_int64(stmt, 2, node_id);
+    sqlite3_bind_text(stmt, 3, key, -1, SQLITE_TRANSIENT);
+    rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+        free(key);
+        return -1;
+    }
+    is_new = sqlite3_changes(context->db);
+    if (is_new) {
+        *context_id = sqlite3_last_insert_rowid(context->db);
+    }
+    free(key);
+    return is_new ? 1 : 0;
+}
+
+static int gs_dep_tree_update_context_state(gs_dep_tree_context_t *context,
+                                            int64_t context_id,
+                                            const char *state)
+{
+    sqlite3_stmt *stmt = NULL;
+    int rc = sqlite3_prepare_v2(context->db,
+        "UPDATE dependency_graph_resolution_contexts SET state=?1 WHERE id=?2;",
+        -1, &stmt, NULL);
+    if (rc != SQLITE_OK) return -1;
+    sqlite3_bind_text(stmt, 1, state, -1, SQLITE_STATIC);
+    sqlite3_bind_int64(stmt, 2, context_id);
+    rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    return rc == SQLITE_DONE ? 0 : -1;
+}
+
 static int gs_dep_tree_find_node(gs_dep_tree_context_t *context,
                                  const char *path,
                                  int64_t *node_id)
@@ -1440,11 +1544,22 @@ static int gs_dep_tree_visit(gs_dep_tree_context_t *context,
     size_t i;
     int rc;
     int processing_failed;
+    int context_new;
+    int64_t resolution_context_id = 0;
 
     if (depth > GS_DEP_TREE_MAX_DEPTH ||
         inherited_count > GS_DEP_TREE_MAX_CONTEXT_PATHS ||
-        context->context_visits >= GS_DEP_TREE_MAX_CONTEXT_VISITS ||
-        gs_dep_tree_evidence_cursor(context->db, &evidence_cursor) != 0) {
+        context->context_visits >= GS_DEP_TREE_MAX_CONTEXT_VISITS) {
+        return -1;
+    }
+    context_new = gs_dep_tree_register_context(context, node_id, path,
+                                                inherited_paths, inherited_count,
+                                                &resolution_context_id);
+    if (context_new < 0) return -1;
+    if (context_new == 0) return 0;
+    if (gs_dep_tree_evidence_cursor(context->db, &evidence_cursor) != 0) {
+        (void)gs_dep_tree_update_context_state(context, resolution_context_id,
+                                               "SCAN_FAILED");
         return -1;
     }
     {
@@ -1462,6 +1577,8 @@ static int gs_dep_tree_visit(gs_dep_tree_context_t *context,
         }
         sqlite3_finalize(update);
             context->result->unresolved_count++;
+            (void)gs_dep_tree_update_context_state(context, resolution_context_id,
+                                                   "SCAN_FAILED");
             return 0;
         }
     }
@@ -1698,7 +1815,9 @@ static int gs_dep_tree_visit(gs_dep_tree_context_t *context,
         sqlite3_bind_int64(update, 1, node_id);
         rc = sqlite3_step(update);
         sqlite3_finalize(update);
-        if (rc != SQLITE_DONE) {
+        if (rc != SQLITE_DONE ||
+            gs_dep_tree_update_context_state(context, resolution_context_id,
+                                             "SCANNED") != 0) {
             return -1;
         }
     }
