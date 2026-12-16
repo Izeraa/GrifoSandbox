@@ -171,9 +171,9 @@ $(CONTEXT_CYCLE_ROOT): tests/dependency_cycle_branch_a.c tests/dependency_cycle_
 	ln -sf ../../cycle/libgrifo_cycle_b.so $(CONTEXT_CYCLE_DIR)/commonA/libgrifo_cycle_b.so
 	ln -sf ../../cycle/libgrifo_cycle_a.so $(CONTEXT_CYCLE_DIR)/commonC/libgrifo_cycle_a.so
 	ln -sf ../../cycle/libgrifo_cycle_b.so $(CONTEXT_CYCLE_DIR)/commonC/libgrifo_cycle_b.so
-	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared tests/dependency_cycle_branch_a.c -L$(CONTEXT_CYCLE_DIR)/commonA -lgrifo_cycle_a -Wl,--disable-new-dtags -Wl,-rpath,'$ORIGIN/../commonA' -Wl,-soname,libgrifo_cycle_branch_a.so -o $(CONTEXT_CYCLE_DIR)/branchA/libgrifo_cycle_branch_a.so
-	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared tests/dependency_cycle_branch_c.c -L$(CONTEXT_CYCLE_DIR)/commonC -lgrifo_cycle_a -Wl,--disable-new-dtags -Wl,-rpath,'$ORIGIN/../commonC' -Wl,-soname,libgrifo_cycle_branch_c.so -o $(CONTEXT_CYCLE_DIR)/branchC/libgrifo_cycle_branch_c.so
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/dependency_cycle_context_root.c -L$(CONTEXT_CYCLE_DIR)/branchA -lgrifo_cycle_branch_a -L$(CONTEXT_CYCLE_DIR)/branchC -lgrifo_cycle_branch_c -Wl,-rpath-link,$(CONTEXT_CYCLE_DIR)/commonA -Wl,-rpath-link,$(CONTEXT_CYCLE_DIR)/commonC -Wl,--enable-new-dtags -Wl,-rpath,'$ORIGIN/../branchA:$ORIGIN/../branchC' -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared tests/dependency_cycle_branch_a.c -L$(CONTEXT_CYCLE_DIR)/commonA -lgrifo_cycle_a -Wl,--disable-new-dtags -Wl,-rpath,'$$ORIGIN/../commonA' -Wl,-soname,libgrifo_cycle_branch_a.so -o $(CONTEXT_CYCLE_DIR)/branchA/libgrifo_cycle_branch_a.so
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared tests/dependency_cycle_branch_c.c -L$(CONTEXT_CYCLE_DIR)/commonC -lgrifo_cycle_a -Wl,--disable-new-dtags -Wl,-rpath,'$$ORIGIN/../commonC' -Wl,-soname,libgrifo_cycle_branch_c.so -o $(CONTEXT_CYCLE_DIR)/branchC/libgrifo_cycle_branch_c.so
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/dependency_cycle_context_root.c -L$(CONTEXT_CYCLE_DIR)/branchA -lgrifo_cycle_branch_a -L$(CONTEXT_CYCLE_DIR)/branchC -lgrifo_cycle_branch_c -Wl,-rpath-link,$(CONTEXT_CYCLE_DIR)/commonA -Wl,-rpath-link,$(CONTEXT_CYCLE_DIR)/commonC -Wl,--enable-new-dtags -Wl,-rpath,'$$ORIGIN/../branchA:$ORIGIN/../branchC' -o $@
 
 $(TEST_DEPENDENCY_GRAPH_EDGES): tests/test_dependency_graph_edges.c $(LIB) $(CONFLICT_FIXTURE_ROOT) $(CYCLE_FIXTURE_ROOT) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -lsqlite3 -o $@
