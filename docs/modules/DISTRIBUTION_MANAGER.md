@@ -4,11 +4,11 @@
 
 ## 1. Objetivo
 
-O Distribution Manager administra distribuições artificiais do Grifo Sandbox: conjuntos de arquivos já presentes dentro da estrutura do Sandbox que fornecem ferramentas e ambientes de desenvolvimento prontos para uso.
+O Distribution Manager administra ambientes e distribuições locais do Grifo Sandbox. A direção arquitetural agora inclui avaliar um rootfs Debian comum, com APT/dpkg próprios, sobre o qual perfis de ferramentas poderão ser preparados. O modelo de distribuições artificiais independentes continua como alternativa para ferramentas que precisem de empacotamento separado.
 
 Uma distribuição não é uma distribuição Linux completa nem precisa ser um sistema operacional. É um pacote organizado de ferramentas, bibliotecas e arquivos necessários para disponibilizar um ambiente específico.
 
-As primeiras distribuições prioritárias são:
+Os primeiros perfis de ferramentas prioritários são:
 
 - **Rust** — toolchain Rust e ferramentas associadas.
 - **Python** — interpretador e ferramentas básicas do ambiente Python.
@@ -25,6 +25,51 @@ As primeiras versões das distribuições Rust, Python e GCC serão preparadas e
 ARM64 e outras arquiteturas ficam fora do primeiro ciclo de implementação. O modelo de catálogo já deverá registrar plataforma e arquitetura para permitir expansões futuras sem confundir ambientes incompatíveis.
 
 A escolha de Linux x86_64 define a primeira plataforma de referência; não significa que todo host Linux x86_64 seja binariamente idêntico. Compatibilidade com ABI, libc, loader dinâmico e bibliotecas do sistema deverá ser verificada para cada distribuição.
+
+## 2.1 Base Debian gerenciada
+
+**Direção arquitetural proposta:** avaliar um rootfs Debian como ambiente-base de referência do Distribution Manager.
+
+Em vez de manter Rust, Python, GCC e Node.js como pequenas distribuições artificiais independentes, o Sandbox poderá preparar um ambiente Debian comum e organizar toolchains e runtimes como perfis de ferramentas instalados nesse ambiente. Isso reduz duplicação de bibliotecas e aproveita o ecossistema de pacotes existente.
+
+O Debian será o sistema de arquivos raiz do ambiente, não o sistema hospedeiro. O APT deverá operar exclusivamente contra esse rootfs, com suas próprias fontes, estado do dpkg, listas, caches e configuração. Nenhuma operação de pacote dentro do ambiente poderá modificar o banco de pacotes do host.
+
+Responsabilidades esperadas dessa base:
+
+- manter um rootfs Debian identificado por versão, arquitetura e origem;
+- disponibilizar APT e dpkg dentro do ambiente;
+- instalar, atualizar e remover pacotes somente no rootfs administrado;
+- registrar o estado dos pacotes e as operações realizadas;
+- permitir preparar perfis de ferramentas, como Rust, Node.js, Python e GCC;
+- preservar snapshots ou backups recuperáveis do estado-base;
+- permitir ambientes de trabalho separados, sem misturar arquivos de projetos do usuário com a base do sistema.
+
+O APT é o mecanismo de gerenciamento de pacotes do ambiente Debian; não é o próprio mecanismo de isolamento. O Grifo Sandbox continuará responsável por preparar a raiz, configurar os namespaces, controlar processos e recursos e aplicar as políticas de segurança disponíveis.
+
+### Preparação e origem do rootfs
+
+A obtenção e a atualização do rootfs deverão ser operações explícitas, reproduzíveis e registradas. A implementação deverá documentar a origem dos arquivos, a versão Debian, arquitetura, assinaturas ou verificações de integridade aplicáveis e o método de bootstrap escolhido.
+
+Não executar `apt`, `dpkg`, scripts de instalação ou hooks de pacotes diretamente no host para preparar o ambiente. Essas operações devem ocorrer no contexto isolado apropriado do rootfs. Como os scripts de pacotes podem executar código, a preparação também precisa respeitar os limites de segurança e não deve ser apresentada como segura antes da validação das camadas de isolamento.
+
+### Perfis de ferramentas
+
+Rust, Node.js, Python e GCC passam a poder ser tratados como perfis ou conjuntos de pacotes sobre uma base Debian, em vez de necessariamente exigirem uma distribuição artificial completa para cada ferramenta.
+
+Cada perfil deverá declarar:
+- pacotes Debian necessários e versões/restrições relevantes;
+- ferramentas adicionais que não sejam fornecidas adequadamente pelos repositórios Debian;
+- variáveis de ambiente e caminhos de execução;
+- requisitos de compatibilidade e arquitetura;
+- política de atualização, persistência e restauração.
+
+A instalação de um perfil não deve modificar o host. A remoção ou restauração do perfil também não pode apagar arquivos do projeto do usuário.
+
+### Portabilidade e persistência
+
+Um ambiente Debian com APT não é automaticamente portátil só por estar dentro de uma pasta. A portabilidade dependerá do rootfs completo, da arquitetura, da ABI, do loader, das bibliotecas, dos mounts e das capacidades do kernel hospedeiro.
+
+O backup deverá representar um estado consistente do rootfs e do banco dpkg. Não copiar ou restaurar o ambiente enquanto o APT/dpkg estiver executando uma transação. A estratégia de snapshots, backups incrementais ou ZIP deverá ser validada antes de ser escolhida como mecanismo definitivo.
 
 ## 3. Responsabilidades
 
@@ -101,7 +146,7 @@ As listas definitivas de arquivos e dependências de Rust, Python e GCC ainda se
 4. O Distribution Manager registra a distribuição, a versão e os caminhos no SQLite.
 5. O backup recebe uma identificação de integridade, como hash criptográfico.
 
-A preparação é explícita. O Sandbox não deve iniciar downloads ou instalações ocultas para preencher uma distribuição.
+A preparação é explícita. O Sandbox não deve iniciar downloads ou instalações ocultas para preencher uma distribuição. Para a base Debian, bootstrap, atualização e instalação via APT também devem ser operações explícitas, registradas e confinadas ao rootfs.
 
 ### 6.2 Utilização
 
@@ -195,7 +240,7 @@ O ZIP é uma forma prática de guardar e recuperar o estado limpo, mas a extraç
 
 ## 11. Dependências e implementação
 
-O runtime principal do Grifo Sandbox permanece em C11. O Distribution Manager deverá seguir essa direção e integrar-se ao runtime por interfaces próprias.
+O runtime principal do Grifo Sandbox permanece em C11. O Distribution Manager deverá seguir essa direção e integrar-se ao runtime por interfaces próprias. O uso de Debian/APT não exige reescrever o runtime em outra linguagem: o Sandbox pode administrar o ciclo de vida do rootfs e invocar ferramentas do ambiente por meio do Process Manager, com contratos explícitos.
 
 SQLite será usado para o catálogo. A biblioteca ou estratégia de compactação e extração ZIP ainda não foi escolhida; essa decisão deverá considerar manutenção, portabilidade, segurança e impacto real nas dependências.
 
