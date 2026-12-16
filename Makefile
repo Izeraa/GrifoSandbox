@@ -21,6 +21,14 @@ RPATH_FIXTURE_A := $(RPATH_FIXTURE_DIR)/libA/libgrifo_rpath_a.so
 RPATH_FIXTURE_ROOT := $(RPATH_FIXTURE_DIR)/bin/test_rpath_tree
 RUNPATH_FIXTURE_ROOT := $(RPATH_FIXTURE_DIR)/bin/test_runpath_tree
 TEST_DEPENDENCY_RPATH := $(BUILD_DIR)/test_dependency_rpath
+CONTEXT_FIXTURE_DIR := $(BUILD_DIR)/context_fixture
+CONTEXT_LEAF_A := $(CONTEXT_FIXTURE_DIR)/branchA/libgrifo_context_leaf.so
+CONTEXT_LEAF_C := $(CONTEXT_FIXTURE_DIR)/branchC/libgrifo_context_leaf.so
+CONTEXT_SHARED := $(CONTEXT_FIXTURE_DIR)/common/libgrifo_context_shared.so
+CONTEXT_LIB_A := $(CONTEXT_FIXTURE_DIR)/libA/libgrifo_context_a.so
+CONTEXT_LIB_C := $(CONTEXT_FIXTURE_DIR)/libC/libgrifo_context_c.so
+CONTEXT_FIXTURE_ROOT := $(CONTEXT_FIXTURE_DIR)/bin/test_context_tree
+TEST_DEPENDENCY_CONTEXT := $(BUILD_DIR)/test_dependency_context
 SOURCES := src/core/runtime.c src/runtime/process.c src/runtime/resource.c src/runtime/namespace.c src/runtime/user_namespace.c src/runtime/filesystem.c src/runtime/fd_manager.c src/runtime/security.c src/runtime/pid_manager.c src/runtime/dependency.c
 OBJECTS := $(BUILD_DIR)/runtime.o $(BUILD_DIR)/process.o $(BUILD_DIR)/resource.o $(BUILD_DIR)/namespace.o $(BUILD_DIR)/user_namespace.o $(BUILD_DIR)/filesystem.o $(BUILD_DIR)/fd_manager.o $(BUILD_DIR)/security.o $(BUILD_DIR)/pid_manager.o $(BUILD_DIR)/dependency.o
 
