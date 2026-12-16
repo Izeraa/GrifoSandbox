@@ -133,6 +133,12 @@ static const char *gs_dep_schema =
     " UNIQUE(graph_id,node_id,context_key));"
     "CREATE INDEX IF NOT EXISTS idx_dep_graph_contexts_node"
     " ON dependency_graph_resolution_contexts(graph_id,node_id);"
+    "CREATE TABLE IF NOT EXISTS dependency_graph_edge_contexts ("
+    " edge_id INTEGER NOT NULL REFERENCES dependency_graph_edges(id) ON DELETE CASCADE,"
+    " context_id INTEGER NOT NULL REFERENCES dependency_graph_resolution_contexts(id) ON DELETE CASCADE,"
+    " PRIMARY KEY(edge_id,context_id));"
+    "CREATE INDEX IF NOT EXISTS idx_dep_graph_edge_contexts_context"
+    " ON dependency_graph_edge_contexts(context_id);"
     "PRAGMA user_version=4;";
 
 static int gs_dep_get_source(sqlite3 *db, const char *key,
@@ -1323,6 +1329,7 @@ static int gs_dep_tree_add_node(gs_dep_tree_context_t *context,
 }
 
 static int gs_dep_tree_add_edge(gs_dep_tree_context_t *context,
+                                int64_t resolution_context_id,
                                 int64_t parent_node_id,
                                 const char *name,
                                 int64_t child_node_id,
@@ -1351,11 +1358,23 @@ static int gs_dep_tree_add_edge(gs_dep_tree_context_t *context,
     sqlite3_bind_text(stmt, 6, detail, -1, SQLITE_TRANSIENT);
     rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
-    if (rc == SQLITE_DONE) {
-        context->result->edge_count++;
-        return 0;
+    if (rc != SQLITE_DONE) return -1;
+    {
+        sqlite3_stmt *link = NULL;
+        int64_t edge_id = sqlite3_last_insert_rowid(context->db);
+        rc = sqlite3_prepare_v2(context->db,
+            "INSERT OR IGNORE INTO dependency_graph_edge_contexts(edge_id,context_id)"
+            " VALUES(?1,?2);",
+            -1, &link, NULL);
+        if (rc != SQLITE_OK) return -1;
+        sqlite3_bind_int64(link, 1, edge_id);
+        sqlite3_bind_int64(link, 2, resolution_context_id);
+        rc = sqlite3_step(link);
+        sqlite3_finalize(link);
+        if (rc != SQLITE_DONE) return -1;
     }
-    return -1;
+    context->result->edge_count++;
+    return 0;
 }
 
 static int gs_dep_tree_has_search_tag(gs_dep_tree_context_t *context,
@@ -1657,7 +1676,7 @@ static int gs_dep_tree_visit(gs_dep_tree_context_t *context,
                 break;
             }
             if (cycle) {
-                if (gs_dep_tree_add_edge(context, node_id, name, child_id, 1,
+                if (gs_dep_tree_add_edge(context, resolution_context_id, node_id, name, child_id, 1,
                                           "CYCLE",
                                           "Dependency points to a node on the active traversal path.") != 0) {
                     rc = SQLITE_ERROR;
@@ -1671,7 +1690,7 @@ static int gs_dep_tree_visit(gs_dep_tree_context_t *context,
                 (child_id == 0 &&
                  context->result->node_count >= GS_DEP_TREE_MAX_NODES)) {
                 context->result->unresolved_count++;
-                if (gs_dep_tree_add_edge(context, node_id, name, 0, 0,
+                if (gs_dep_tree_add_edge(context, resolution_context_id, node_id, name, 0, 0,
                                           "LIMIT_REACHED",
                                           "Configured traversal depth or node limit reached.") != 0) {
                     rc = SQLITE_ERROR;
@@ -1685,7 +1704,7 @@ static int gs_dep_tree_visit(gs_dep_tree_context_t *context,
                 rc = SQLITE_ERROR;
                 break;
             }
-            if (gs_dep_tree_add_edge(context, node_id, name, child_id, 1,
+            if (gs_dep_tree_add_edge(context, resolution_context_id, node_id, name, child_id, 1,
                                      created ? "RESOLVED" : "SHARED",
                                      created ?
                                      "ELF64 x86_64 ET_DYN candidate found; ABI remains unverified." :
@@ -1725,7 +1744,7 @@ static int gs_dep_tree_visit(gs_dep_tree_context_t *context,
                     if (path_rc != SQLITE_DONE ||
                         next_count + own_count > GS_DEP_TREE_MAX_CONTEXT_PATHS) {
                         context->result->unresolved_count++;
-                        (void)gs_dep_tree_add_edge(context, node_id, name, child_id, 1,
+                        (void)gs_dep_tree_add_edge(context, resolution_context_id, node_id, name, child_id, 1,
                             "LIMIT_REACHED", "Inherited RPATH context limit reached.");
                         continue;
                     }
@@ -1780,7 +1799,7 @@ static int gs_dep_tree_visit(gs_dep_tree_context_t *context,
             }
         } else if (incompatible) {
             context->result->incompatible_count++;
-            if (gs_dep_tree_add_edge(context, node_id, name, 0, 0,
+            if (gs_dep_tree_add_edge(context, resolution_context_id, node_id, name, 0, 0,
                                       "INCOMPATIBLE",
                                       "A matching filename exists but is not an ELF64 little-endian x86_64 ET_DYN object.") != 0) {
                 rc = SQLITE_ERROR;
@@ -1788,7 +1807,7 @@ static int gs_dep_tree_visit(gs_dep_tree_context_t *context,
             }
         } else {
             context->result->unresolved_count++;
-            if (gs_dep_tree_add_edge(context, node_id, name, 0, 0,
+            if (gs_dep_tree_add_edge(context, resolution_context_id, node_id, name, 0, 0,
                                       "UNKNOWN",
                                       "SONAME was not found in configured probe paths, or requires loader path semantics not yet implemented.") != 0) {
                 rc = SQLITE_ERROR;
