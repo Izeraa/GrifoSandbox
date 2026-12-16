@@ -505,7 +505,7 @@ O Dependency Tree agora:
 - Preserva RPATH herdado ao atravessar um objeto que possui RUNPATH próprio.
 - Reanalisa um nó físico compartilhado quando ele é alcançado por outra cadeia, em vez de assumir que a primeira visita cobre todos os contextos.
 - Limita a travessia contextual a 16.384 visitas e a 256 diretórios herdados por contexto.
-- Trata candidatos distintos encontrados no conjunto de RPATH herdado/local como ambíguos (UNKNOWN), sem inventar precedência.
+- Prioriza os candidatos do `DT_RPATH` local do objeto sobre os candidatos herdados. Essa precedência foi comparada com o loader glibc em uma fixture de três níveis; candidatos físicos distintos dentro da mesma classe de precedência continuam `UNKNOWN`. A ordem relativa entre múltiplos RPATHs herdados ainda não foi validada.
 - Mantém o resultado global conservador: a árvore não se torna READY.
 
 Os contextos agora recebem uma identidade persistida em `dependency_graph_resolution_contexts`, com chave serializada por componentes prefixados pelo tamanho e estado de processamento. A tabela `dependency_graph_edge_contexts` relaciona cada aresta ao contexto que a produziu. A chave é comparada integralmente pelo SQLite; não depende de hash probabilístico. Uma visita repetida ao mesmo nó com o mesmo contexto é ignorada, enquanto um contexto diferente gera uma nova análise. As evidências ELF subjacentes ainda podem repetir-se quando o scanner é executado sob contextos diferentes; a deduplicação de evidências por contexto continua sendo uma melhoria possível.
@@ -516,7 +516,9 @@ A identidade física dos candidatos resolvidos agora usa `realpath()` antes de c
 
 Foi adicionada uma fixture de duas cadeias: o executável usa RUNPATH para localizar as bibliotecas A e C; A e C possuem RPATHs distintos que localizam o mesmo arquivo compartilhado em `common`; esse arquivo solicita um SONAME de folha presente em diretórios diferentes de cada cadeia. O teste confirma no SQLite que há um único nó físico para a biblioteca compartilhada, dois contextos de resolução, duas arestas contextuais e dois nós de folha distintos. A suíte também continua verificando as fixtures diferenciais de RPATH herdado e RUNPATH não herdado.
 
-A ordem completa de múltiplos RPATHs herdados ainda não é declarada compatível com glibc. Quando diretórios candidatos diferentes oferecem o mesmo SONAME no mesmo contexto, o analisador retorna UNKNOWN. A precedência diferencial de múltiplos RPATHs continua obrigatória antes de considerar essa parte concluída.
+A ordem completa de múltiplos RPATHs herdados ainda não é declarada compatível com glibc. A comparação diferencial atual usa uma fixture em que o executável tem RPATH para a biblioteca intermediária e para uma cópia herdada da dependência; a biblioteca intermediária tem RPATH próprio para outra cópia com o mesmo SONAME. O loader glibc selecionou a cópia do RPATH local da biblioteca intermediária (`GLIBC_RPATH_PRECEDENCE=LOCAL`). O Dependency Manager agora aplica essa precedência local sobre herdada e o teste SQLite confirma que o nó selecionado corresponde ao arquivo local. A ordem entre vários RPATHs herdados ainda permanece conservadora: se candidatos diferentes aparecem nessa mesma classe, a aresta fica UNKNOWN.
+
+A fixture está em `tests/dependency_precedence_*.c`; o teste de grafo está em `tests/test_dependency_precedence.c`. CI: execução [49878086075](https://github.com/Izeraa/GrifoSandbox/actions/runs/49878086075), commit `df1da04f3230b7f61cb8729d47a63b4e693cf6e7`, com build e suíte completa aprovados.
 
 Foi adicionada uma fixture de ciclo contextual em `tests/dependency_cycle_branch_a.c`, `tests/dependency_cycle_branch_c.c` e `tests/dependency_cycle_context_root.c`. Duas bibliotecas intermediárias usam RPATHs diferentes para alcançar, por symlinks, os mesmos arquivos físicos que formam o ciclo A → B → A. O teste `tests/test_dependency_graph_edges.c` confirma:
 - um único nó físico para cada biblioteca A e B;
