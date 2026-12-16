@@ -26,50 +26,25 @@ ARM64 e outras arquiteturas ficam fora do primeiro ciclo de implementação. O m
 
 A escolha de Linux x86_64 define a primeira plataforma de referência; não significa que todo host Linux x86_64 seja binariamente idêntico. Compatibilidade com ABI, libc, loader dinâmico e bibliotecas do sistema deverá ser verificada para cada distribuição.
 
-## 2.1 Base Debian gerenciada
+## 2.1 Ambiente Debian especial
 
-**Direção arquitetural proposta:** avaliar um rootfs Debian como ambiente-base de referência do Distribution Manager.
+Debian terá uma posição técnica diferente das distribuições de processos. Não será tratado apenas como mais um pacote de ferramentas: será um ambiente Linux de propósito geral, baseado em um rootfs próprio e administrado pelo Grifo Sandbox.
 
-Em vez de manter Rust, Python, GCC e Node.js como pequenas distribuições artificiais independentes, o Sandbox poderá preparar um ambiente Debian comum e organizar toolchains e runtimes como perfis de ferramentas instalados nesse ambiente. Isso reduz duplicação de bibliotecas e aproveita o ecossistema de pacotes existente.
+As distribuições de processos, como Rust, Python e GCC, continuam existindo como ambientes especializados e independentes. Elas não serão removidas nem obrigadas a depender do Debian. Cada uma mantém seu propósito e seu ciclo de vida.
 
-O Debian será o sistema de arquivos raiz do ambiente, não o sistema hospedeiro. O APT deverá operar exclusivamente contra esse rootfs, com suas próprias fontes, estado do dpkg, listas, caches e configuração. Nenhuma operação de pacote dentro do ambiente poderá modificar o banco de pacotes do host.
+A ideia de um ambiente Debian é oferecer, quando necessário, uma base familiar com ferramentas e utilitários de sistema e suporte ao APT/dpkg dentro do próprio rootfs. Isso não significa transformar o Grifo Sandbox em um gerenciador completo de distribuições Linux, nem implementar agora uma plataforma avançada de imagens, snapshots ou gerenciamento de pacotes.
 
-Responsabilidades esperadas dessa base:
+### Limites desta etapa
 
-- manter um rootfs Debian identificado por versão, arquitetura e origem;
-- disponibilizar APT e dpkg dentro do ambiente;
-- instalar, atualizar e remover pacotes somente no rootfs administrado;
-- registrar o estado dos pacotes e as operações realizadas;
-- permitir preparar perfis de ferramentas, como Rust, Node.js, Python e GCC;
-- preservar snapshots ou backups recuperáveis do estado-base;
-- permitir ambientes de trabalho separados, sem misturar arquivos de projetos do usuário com a base do sistema.
+- Registrar Debian como um tipo especial de ambiente, distinto das distribuições de processos.
+- Preservar a separação entre o rootfs Debian e o sistema hospedeiro.
+- Manter qualquer estado do APT/dpkg dentro desse rootfs, sem alterar o banco de pacotes do host.
+- Deixar a escolha da versão Debian, o método de bootstrap e a integração efetiva do APT para uma etapa posterior.
+- Não exigir Docker, Podman ou outro gerenciador de containers dentro do ambiente.
 
-O APT é o mecanismo de gerenciamento de pacotes do ambiente Debian; não é o próprio mecanismo de isolamento. O Grifo Sandbox continuará responsável por preparar a raiz, configurar os namespaces, controlar processos e recursos e aplicar as políticas de segurança disponíveis.
+O Grifo Sandbox continua sendo responsável pela preparação do filesystem e pela execução controlada dos processos. Debian fornece o espaço de usuário e suas ferramentas; não fornece, por si só, o isolamento.
 
-### Preparação e origem do rootfs
-
-A obtenção e a atualização do rootfs deverão ser operações explícitas, reproduzíveis e registradas. A implementação deverá documentar a origem dos arquivos, a versão Debian, arquitetura, assinaturas ou verificações de integridade aplicáveis e o método de bootstrap escolhido.
-
-Não executar `apt`, `dpkg`, scripts de instalação ou hooks de pacotes diretamente no host para preparar o ambiente. Essas operações devem ocorrer no contexto isolado apropriado do rootfs. Como os scripts de pacotes podem executar código, a preparação também precisa respeitar os limites de segurança e não deve ser apresentada como segura antes da validação das camadas de isolamento.
-
-### Perfis de ferramentas
-
-Rust, Node.js, Python e GCC passam a poder ser tratados como perfis ou conjuntos de pacotes sobre uma base Debian, em vez de necessariamente exigirem uma distribuição artificial completa para cada ferramenta.
-
-Cada perfil deverá declarar:
-- pacotes Debian necessários e versões/restrições relevantes;
-- ferramentas adicionais que não sejam fornecidas adequadamente pelos repositórios Debian;
-- variáveis de ambiente e caminhos de execução;
-- requisitos de compatibilidade e arquitetura;
-- política de atualização, persistência e restauração.
-
-A instalação de um perfil não deve modificar o host. A remoção ou restauração do perfil também não pode apagar arquivos do projeto do usuário.
-
-### Portabilidade e persistência
-
-Um ambiente Debian com APT não é automaticamente portátil só por estar dentro de uma pasta. A portabilidade dependerá do rootfs completo, da arquitetura, da ABI, do loader, das bibliotecas, dos mounts e das capacidades do kernel hospedeiro.
-
-O backup deverá representar um estado consistente do rootfs e do banco dpkg. Não copiar ou restaurar o ambiente enquanto o APT/dpkg estiver executando uma transação. A estratégia de snapshots, backups incrementais ou ZIP deverá ser validada antes de ser escolhida como mecanismo definitivo.
+A implementação inicial não precisa oferecer atualização automática, snapshots sofisticados, múltiplas versões Debian ou gerenciamento completo de repositórios. Essas possibilidades ficam fora do escopo atual.
 
 ## 3. Responsabilidades
 
