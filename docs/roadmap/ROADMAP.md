@@ -99,7 +99,8 @@
 - [x] Implementar sondagem conservadora de presença de requisitos HOST em caminhos absolutos e diretórios x86_64 convencionais (sem validação de ABI).
 - [x] Extrair e persistir metadados ELF DT_RPATH/DT_RUNPATH e expansão inicial de $ORIGIN.
 - [x] Usar RPATH/RUNPATH na resolução inicial da árvore, com precedência parcial documentada e teste de RUNPATH.
-- [ ] Implementar herança de RPATH e reproduzir integralmente a ordem do dynamic loader.
+- [x] Implementar propagação inicial de DT_RPATH, precedência do RPATH local e busca herdada do ancestral mais próximo, com fixtures diferenciais contra glibc.
+- [ ] Reproduzir integralmente a ordem do dynamic loader, incluindo cache, LD_LIBRARY_PATH, hwcaps, tokens e combinações ainda não cobertas.
 - [ ] Implementar resolução completa de bibliotecas, loader, arquitetura e ABI.
 - [ ] Implementar verificações de recursos do sistema e permissões.
 - [ ] Implementar interface de provedores e consultas ao host sem alterações implícitas.
