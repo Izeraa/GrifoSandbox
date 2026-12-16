@@ -424,9 +424,9 @@ A resolução da árvore agora consulta esses caminhos por nó:
 3. Os diretórios extras do chamador são sondados antes de `DT_RUNPATH`.
 4. Os diretórios convencionais x86_64 são sondados por último.
 
-A busca é limitada às dependências diretas de cada nó visitado. `DT_RUNPATH` não é herdado, como esperado; **a herança de `DT_RPATH` pelos descendentes ainda não está implementada**. Os diretórios extras do chamador são uma lista explícita do Grifo, não uma reprodução integral de `LD_LIBRARY_PATH`.
+A busca é limitada às dependências diretas de cada nó visitado. O analisador preserva os diretórios `DT_RPATH` herdados e acrescenta os caminhos RPATH locais somente quando o objeto não possui `DT_RUNPATH`. O `DT_RUNPATH` local é usado para as dependências diretas e não é propagado. Os diretórios herdados/locais são sondados antes dos diretórios extras do chamador; se candidatos distintos forem encontrados, o resultado permanece UNKNOWN, sem afirmar uma precedência que ainda não foi validada contra glibc. Os diretórios extras do chamador são uma lista explícita do Grifo, não uma reprodução integral de `LD_LIBRARY_PATH`.
 
-**Limitações:** não interpreta `$LIB`, `$PLATFORM`, `DF_ORIGIN`, cache do loader, secure-execution, hwcaps, precedência completa do carregador, herança de RPATH, versões de símbolos ou ABI. Também não resolve dependências com barra em `DT_NEEDED`. Encontrar um ELF64 x86_64 ET_DYN é apenas evidência de candidato; não comprova que o loader o escolheria nem que seja compatível. O resultado permanece UNKNOWN (ou INCOMPATIBLE quando aplicável), nunca READY.
+**Limitações:** não interpreta `$LIB`, `$PLATFORM`, `DF_ORIGIN`, cache do loader, secure-execution, hwcaps, precedência completa do carregador, múltiplos RPATHs conflitantes, versões de símbolos ou ABI. Também não resolve dependências com barra em `DT_NEEDED`. Encontrar um ELF64 x86_64 ET_DYN é apenas evidência de candidato; não comprova que o loader o escolheria nem que seja compatível. O resultado permanece UNKNOWN (ou INCOMPATIBLE quando aplicável), nunca READY.
 
 ## 16.5 Estado real
 
@@ -511,6 +511,12 @@ Os contextos agora recebem uma identidade persistida em `dependency_graph_resolu
 
 Foram adicionadas fixtures ELF de três níveis para testar o caso em que o RPATH do executável localiza a biblioteca A e é herdado para localizar a biblioteca B, e o caso inverso em que o RUNPATH do executável localiza A, mas não deve localizar B por herança. O CI executa a fixture RPATH com o loader glibc (sucesso esperado), executa a fixture RUNPATH esperando a falha de carregamento de B e verifica os estados das arestas e os vínculos de contexto persistidos no SQLite. Essa comparação diferencial básica passou no CI.
 
-A ordem completa de múltiplos RPATHs herdados ainda não é declarada compatível com glibc. Quando diretórios candidatos diferentes oferecem o mesmo SONAME, o analisador retorna UNKNOWN. Cenários de caminhos conflitantes, bibliotecas compartilhadas alcançadas por cadeias diferentes com contextos diferentes e ciclos com contextos alternativos continuam obrigatórios antes de considerar essa parte concluída.
+A identidade física dos candidatos resolvidos agora usa `realpath()` antes de criar o nó do grafo. Isso impede que o mesmo arquivo, alcançado por caminhos textuais como `libA/../common/libX.so` e `libC/../common/libX.so`, seja duplicado como dois nós físicos. O contexto de resolução continua separado e pode gerar várias análises para esse único nó.
 
-Esta implementação é um primeiro passo limitado de propagação contextual, não uma reprodução completa do dynamic loader e não autoriza execução.
+Foi adicionada uma fixture de duas cadeias: o executável usa RUNPATH para localizar as bibliotecas A e C; A e C possuem RPATHs distintos que localizam o mesmo arquivo compartilhado em `common`; esse arquivo solicita um SONAME de folha presente em diretórios diferentes de cada cadeia. O teste confirma no SQLite que há um único nó físico para a biblioteca compartilhada, dois contextos de resolução, duas arestas contextuais e dois nós de folha distintos. A suíte também continua verificando as fixtures diferenciais de RPATH herdado e RUNPATH não herdado.
+
+A ordem completa de múltiplos RPATHs herdados ainda não é declarada compatível com glibc. Quando diretórios candidatos diferentes oferecem o mesmo SONAME no mesmo contexto, o analisador retorna UNKNOWN. Caminhos conflitantes, ciclos com contextos alternativos e comparação diferencial da precedência de múltiplos RPATHs continuam obrigatórios antes de considerar essa parte concluída.
+
+CI validado: [execução 49868447365](https://github.com/Izeraa/GrifoSandbox/actions/runs/49868447365), incluindo compilação C11 com `-Werror`, suíte geral, fixtures RPATH/RUNPATH e teste de biblioteca física compartilhada sob dois contextos.
+
+Esta implementação é um passo limitado de propagação contextual, não uma reprodução completa do dynamic loader e não autoriza execução.
