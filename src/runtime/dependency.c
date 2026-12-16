@@ -125,6 +125,9 @@ static const char *gs_dep_schema =
     " node_id INTEGER NOT NULL REFERENCES dependency_graph_nodes(id),"
     " tag TEXT NOT NULL, raw_path TEXT NOT NULL, expanded_path TEXT, state TEXT NOT NULL);"
     "CREATE INDEX IF NOT EXISTS idx_dep_graph_search_paths_node ON dependency_graph_search_paths(graph_id,node_id);"
+    "PRAGMA user_version=3;";
+
+static const char *gs_dep_context_schema =
     "CREATE TABLE IF NOT EXISTS dependency_graph_resolution_contexts ("
     " id INTEGER PRIMARY KEY, graph_id INTEGER NOT NULL REFERENCES dependency_graphs(id) ON DELETE CASCADE,"
     " node_id INTEGER NOT NULL REFERENCES dependency_graph_nodes(id),"
@@ -299,7 +302,8 @@ int gs_dependency_manager_open(gs_dependency_manager_t *manager,
         return -1;
     }
     sqlite3_busy_timeout(db, 3000);
-    if (gs_dep_exec_sql(db, gs_dep_schema) != 0) {
+    if (gs_dep_exec_sql(db, gs_dep_schema) != 0 ||
+        gs_dep_exec_sql(db, gs_dep_context_schema) != 0) {
         sqlite3_close(db);
         return -1;
     }
