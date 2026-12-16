@@ -440,3 +440,61 @@ Consulte também Core, Process Manager, Filesystem Manager, Distribution Manager
 A árvore de dependências registra `DT_RPATH` e `DT_RUNPATH` por nó ELF. A expansão de `$ORIGIN` e `${ORIGIN}` precisa partir do diretório absoluto do artefato inspecionado. Como a API pode receber caminhos relativos (por exemplo, `./build/program`), o scanner normaliza o caminho existente com `realpath()` antes de derivar o diretório de origem. A falha ao normalizar o caminho deve permanecer uma evidência não resolvida; não se deve aceitar um caminho relativo como se fosse um diretório absoluto válido para sondagem.
 
 Essa expansão não prova que o loader resolverá a dependência: ordem completa de busca, herança de RPATH, contexto de bibliotecas compartilhadas, ABI e versões de símbolos continuam sujeitos às limitações descritas acima.
+
+
+## 17. Herança de DT_RPATH: contrato para a próxima implementação
+
+A próxima evolução do analisador deve tratar a resolução como dependente do **caminho de dependências**, e não apenas do nó físico da biblioteca.
+
+### 17.1 Semântica confirmada
+
+A documentação de `ld.so(8)` estabelece:
+
+- `DT_RPATH` é considerado quando o objeto não possui `DT_RUNPATH`.
+- `DT_RUNPATH` é usado somente para localizar dependências diretas declaradas pelo próprio objeto; não é herdado pelos filhos.
+- Diferentemente de `DT_RUNPATH`, `DT_RPATH` pode participar da busca das dependências em toda a árvore descendente.
+- A presença de `DT_RUNPATH` em um objeto faz o loader ignorar o `DT_RPATH` desse mesmo objeto. Isso não autoriza apagar ou ignorar automaticamente o contexto herdado de outros ancestrais.
+
+Referência normativa de comportamento: manual Linux `ld.so(8)`, seção de resolução de dependências e tokens dinâmicos: https://man7.org/linux/man-pages/man8/ld.so.8.html.
+
+### 17.2 Separação obrigatória: nó físico e contexto de resolução
+
+Uma biblioteca pode ser alcançada por mais de uma cadeia de dependências. O mesmo caminho físico pode, portanto, ser avaliado sob conjuntos herdados de RPATH diferentes.
+
+A implementação não deve usar a existência de um nó em `dependency_graph_nodes` como prova de que ele já foi totalmente analisado em qualquer contexto. A deduplicação física continua válida para o grafo, mas a análise precisa registrar separadamente cada contexto de resolução relevante.
+
+O modelo futuro deverá distinguir:
+
+- **Nó físico:** arquivo ELF identificado por caminho canônico dentro do grafo.
+- **Contexto de resolução:** cadeia ordenada de ancestrais e diretórios RPATH herdados que influencia a busca das dependências daquele nó.
+- **Aresta de dependência:** relação entre o objeto solicitante e o candidato encontrado, vinculada ao contexto que produziu a decisão.
+
+### 17.3 Regras de propagação
+
+1. Ao resolver as dependências diretas de um objeto, considerar o contexto RPATH herdado dos ancestrais aplicáveis.
+2. Considerar o `DT_RPATH` do próprio objeto somente se ele não possuir `DT_RUNPATH`.
+3. Não propagar `DT_RUNPATH` aos descendentes.
+4. Não propagar o `DT_RPATH` de um objeto que também possui `DT_RUNPATH`.
+5. Ao entrar em um filho, preservar o contexto herdado válido e acrescentar o RPATH do objeto pai quando aplicável.
+6. Manter a ordem dos diretórios como dado explícito. Não ordenar alfabeticamente, deduplicar de forma que altere precedência, nem inventar precedência entre RPATHs de ancestrais.
+7. Se o contexto não puder ser representado ou avaliado com segurança, registrar a dependência como UNKNOWN em vez de escolher um candidato por heurística.
+
+A ordem exata entre múltiplos RPATHs herdados deve ser confirmada com testes diferenciais contra o loader glibc da plataforma-alvo antes de ser considerada compatível. A descrição resumida de `ld.so(8)` confirma a herança, mas não basta para justificar uma ordem inventada pelo analisador.
+
+### 17.4 Testes de aceitação obrigatórios
+
+- **Três níveis:** executável → biblioteca A → biblioteca B; somente o RPATH do executável disponibiliza B. A análise deve reconhecer a influência herdada.
+- **RUNPATH não herdado:** o RUNPATH do executável encontra A, mas não deve, sozinho, localizar uma dependência exclusiva de B.
+- **RPATH local suprimido:** um objeto que contém ambos os atributos não deve propagar nem usar seu próprio RPATH como se fosse válido.
+- **Caminhos conflitantes:** dois ancestrais disponibilizam candidatos diferentes com o mesmo SONAME. O resultado deve respeitar a ordem confirmada pelo loader.
+- **Biblioteca compartilhada:** o mesmo arquivo alcançado por duas cadeias com contextos herdados distintos deve ser analisado em ambos os contextos, sem confundir o nó físico com a análise contextual.
+- **Ciclo:** ciclos físicos continuam sendo detectados pela pilha de caminhos ativos, independentemente da identidade do contexto.
+- **Limites:** número de contextos e profundidade devem ter limites explícitos; excedê-los produz UNKNOWN/LIMIT_REACHED, nunca sucesso presumido.
+
+Sempre que possível, os testes devem comparar o candidato escolhido pelo analisador com a resolução observada pelo loader glibc em fixtures isoladas e controladas. Não usar `ldd` em artefatos não confiáveis: os testes devem usar somente fixtures produzidas pelo próprio projeto.
+
+### 17.5 Estado de implementação
+
+**Ainda não implementado.** O código atual resolve RPATH/RUNPATH por nó e não mantém contextos herdados. A aresta SHARED não significa que o nó foi verificado sob todos os contextos possíveis. Até a implementação e os testes desta seção, resultados que dependam de herança de RPATH devem permanecer UNKNOWN.
+
+Esta seção é um contrato de implementação e teste; não altera o comportamento atual nem declara a resolução completa do dynamic loader.
