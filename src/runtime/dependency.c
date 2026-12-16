@@ -1111,6 +1111,8 @@ resolver_fail:
 
 #define GS_DEP_TREE_MAX_NODES 4096U
 #define GS_DEP_TREE_MAX_DEPTH 64U
+#define GS_DEP_TREE_MAX_CONTEXT_VISITS 16384U
+#define GS_DEP_TREE_MAX_CONTEXT_PATHS 256U
 
 typedef struct gs_dep_tree_context {
     sqlite3 *db;
@@ -1119,6 +1121,7 @@ typedef struct gs_dep_tree_context {
     const char *const *search_paths;
     size_t search_path_count;
     gs_dependency_tree_result_t *result;
+    size_t context_visits;
 } gs_dep_tree_context_t;
 
 static int gs_dep_tree_evidence_cursor(sqlite3 *db, int64_t *cursor)
@@ -1301,6 +1304,8 @@ static int gs_dep_tree_probe_recorded_paths(gs_dep_tree_context_t *context,
 static int gs_dep_tree_resolve_name(gs_dep_tree_context_t *context,
                                     int64_t node_id,
                                     const char *name,
+                                    const char *const *inherited_paths,
+                                    size_t inherited_count,
                                     char *resolved,
                                     size_t resolved_size,
                                     int *incompatible)
@@ -1328,14 +1333,63 @@ static int gs_dep_tree_resolve_name(gs_dep_tree_context_t *context,
         int probe;
         if (has_runpath < 0) return 0;
 
-        /* glibc ignores DT_RPATH when DT_RUNPATH is present. In this bounded
-         * resolver, RPATH is searched before caller paths; RUNPATH after them.
-         * RPATH inheritance is intentionally not modeled yet. */
+        /* Probe inherited and local RPATH candidates without guessing their
+         * relative precedence. Distinct matches are ambiguous and stay UNKNOWN. */
         if (has_runpath == 0) {
-            probe = gs_dep_tree_probe_recorded_paths(context, node_id, "DT_RPATH",
-                                                     name, resolved, resolved_size,
-                                                     incompatible);
-            if (probe != 0) return probe;
+            char local_paths[GS_DEP_TREE_MAX_CONTEXT_PATHS][PATH_MAX];
+            const char *candidates[GS_DEP_TREE_MAX_CONTEXT_PATHS * 2U];
+            size_t candidate_count = 0, local_count = 0, j;
+            sqlite3_stmt *path_stmt = NULL;
+            int path_rc;
+            for (j = 0; j < inherited_count; ++j) {
+                if (candidate_count >= GS_DEP_TREE_MAX_CONTEXT_PATHS * 2U)
+                    return 0;
+                candidates[candidate_count++] = inherited_paths[j];
+            }
+            path_rc = sqlite3_prepare_v2(context->db,
+                "SELECT expanded_path FROM dependency_graph_search_paths "
+                "WHERE graph_id=?1 AND node_id=?2 AND tag='DT_RPATH' "
+                "AND state='PROBE_PATH' ORDER BY id;",
+                -1, &path_stmt, NULL);
+            if (path_rc != SQLITE_OK) return -1;
+            sqlite3_bind_int64(path_stmt, 1, context->graph_id);
+            sqlite3_bind_int64(path_stmt, 2, node_id);
+            while ((path_rc = sqlite3_step(path_stmt)) == SQLITE_ROW) {
+                const unsigned char *raw = sqlite3_column_text(path_stmt, 0);
+                if (local_count >= GS_DEP_TREE_MAX_CONTEXT_PATHS ||
+                    candidate_count >= GS_DEP_TREE_MAX_CONTEXT_PATHS * 2U) {
+                    sqlite3_finalize(path_stmt);
+                    return 0;
+                }
+                (void)snprintf(local_paths[local_count], PATH_MAX, "%s",
+                               raw != NULL ? (const char *)raw : "");
+                candidates[candidate_count++] = local_paths[local_count++];
+            }
+            sqlite3_finalize(path_stmt);
+            if (path_rc != SQLITE_DONE) return -1;
+            {
+                char selected[PATH_MAX] = "";
+                int selected_once = 0, ambiguous = 0;
+                for (j = 0; j < candidate_count; ++j) {
+                    char candidate[PATH_MAX] = "";
+                    probe = gs_dep_probe_library_directory(candidates[j], name,
+                                                            candidate, sizeof(candidate));
+                    if (probe < 0) *incompatible = 1;
+                    if (probe == 1) {
+                        if (!selected_once) {
+                            (void)snprintf(selected, sizeof(selected), "%s", candidate);
+                            selected_once = 1;
+                        } else if (strcmp(selected, candidate) != 0) {
+                            ambiguous = 1;
+                        }
+                    }
+                }
+                if (ambiguous) return 0;
+                if (selected_once) {
+                    (void)snprintf(resolved, resolved_size, "%s", selected);
+                    return 1;
+                }
+            }
         }
         for (i = 0; i < context->search_path_count; ++i) {
             probe = gs_dep_probe_library_directory(context->search_paths[i],
@@ -1372,7 +1426,9 @@ static int gs_dep_tree_visit(gs_dep_tree_context_t *context,
                              size_t depth,
                              int64_t node_id,
                              const char **ancestors,
-                             size_t ancestor_count)
+                             size_t ancestor_count,
+                             const char *const *inherited_paths,
+                             size_t inherited_count)
 {
     sqlite3_stmt *query = NULL;
     gs_dependency_scan_result_t scan;
@@ -1384,6 +1440,8 @@ static int gs_dep_tree_visit(gs_dep_tree_context_t *context,
     int processing_failed;
 
     if (depth > GS_DEP_TREE_MAX_DEPTH ||
+        inherited_count > GS_DEP_TREE_MAX_CONTEXT_PATHS ||
+        context->context_visits >= GS_DEP_TREE_MAX_CONTEXT_VISITS ||
         gs_dep_tree_evidence_cursor(context->db, &evidence_cursor) != 0) {
         return -1;
     }
@@ -1409,6 +1467,7 @@ static int gs_dep_tree_visit(gs_dep_tree_context_t *context,
     if (gs_dep_tree_record_search_paths(context, path, node_id) != 0) {
         context->result->unresolved_count++;
     }
+    context->context_visits++;
 
     names = calloc(GS_DEP_MAX_NEEDED, sizeof(*names));
     if (names == NULL) {
@@ -1460,8 +1519,9 @@ static int gs_dep_tree_visit(gs_dep_tree_context_t *context,
         int64_t child_id = 0;
         int created = 0;
 
-        found = gs_dep_tree_resolve_name(context, node_id, name, resolved,
-                                         sizeof(resolved), &incompatible);
+        found = gs_dep_tree_resolve_name(context, node_id, name,
+                                         inherited_paths, inherited_count,
+                                         resolved, sizeof(resolved), &incompatible);
         if (found == 1) {
             if (strcmp(path, resolved) == 0) {
                 cycle = 1;
@@ -1487,17 +1547,10 @@ static int gs_dep_tree_visit(gs_dep_tree_context_t *context,
                 context->result->cycle_count++;
                 continue;
             }
-            if (child_id != 0) {
-                if (gs_dep_tree_add_edge(context, node_id, name, child_id, 1,
-                                          "SHARED",
-                                          "This library node was already visited elsewhere in the graph.") != 0) {
-                    rc = SQLITE_ERROR;
-                    break;
-                }
-                continue;
-            }
             if (depth >= GS_DEP_TREE_MAX_DEPTH ||
-                context->result->node_count >= GS_DEP_TREE_MAX_NODES) {
+                context->context_visits >= GS_DEP_TREE_MAX_CONTEXT_VISITS ||
+                (child_id == 0 &&
+                 context->result->node_count >= GS_DEP_TREE_MAX_NODES)) {
                 context->result->unresolved_count++;
                 if (gs_dep_tree_add_edge(context, node_id, name, 0, 0,
                                           "LIMIT_REACHED",
@@ -1507,30 +1560,103 @@ static int gs_dep_tree_visit(gs_dep_tree_context_t *context,
                 }
                 continue;
             }
-            if (gs_dep_tree_add_node(context, resolved, name, depth + 1,
-                                     "DISCOVERED", &child_id, &created) != 0 ||
-                gs_dep_tree_add_edge(context, node_id, name, child_id, 1,
-                                     "RESOLVED",
-                                     "ELF64 x86_64 ET_DYN candidate found; ABI remains unverified.") != 0) {
+            if (child_id == 0 &&
+                gs_dep_tree_add_node(context, resolved, name, depth + 1,
+                                     "DISCOVERED", &child_id, &created) != 0) {
                 rc = SQLITE_ERROR;
                 break;
             }
-            if (created) {
+            if (gs_dep_tree_add_edge(context, node_id, name, child_id, 1,
+                                     created ? "RESOLVED" : "SHARED",
+                                     created ?
+                                     "ELF64 x86_64 ET_DYN candidate found; ABI remains unverified." :
+                                     "Physical node revisited under a distinct inherited RPATH context.") != 0) {
+                rc = SQLITE_ERROR;
+                break;
+            }
+            {
                 const char *next_ancestors[GS_DEP_TREE_MAX_DEPTH + 1];
+                const char **next_paths = NULL;
+                size_t own_count = 0, next_count = inherited_count, j;
+                int has_runpath;
+                sqlite3_stmt *path_stmt = NULL;
+                int path_rc = SQLITE_DONE;
                 if (ancestor_count > GS_DEP_TREE_MAX_DEPTH) {
                     rc = SQLITE_TOOBIG;
                     break;
                 }
                 for (ancestor_index = 0; ancestor_index < ancestor_count;
-                     ++ancestor_index) {
+                     ++ancestor_index)
                     next_ancestors[ancestor_index] = ancestors[ancestor_index];
-                }
                 next_ancestors[ancestor_count] = path;
-                if (gs_dep_tree_visit(context, resolved, depth + 1,
-                                      child_id, next_ancestors,
-                                      ancestor_count + 1) != 0) {
-                    rc = SQLITE_ERROR;
-                    break;
+                has_runpath = gs_dep_tree_has_search_tag(context, node_id, "DT_RUNPATH");
+                if (has_runpath < 0) { rc = SQLITE_ERROR; break; }
+                if (has_runpath == 0) {
+                    path_rc = sqlite3_prepare_v2(context->db,
+                        "SELECT expanded_path FROM dependency_graph_search_paths "
+                        "WHERE graph_id=?1 AND node_id=?2 AND tag='DT_RPATH' "
+                        "AND state='PROBE_PATH' ORDER BY id;",
+                        -1, &path_stmt, NULL);
+                    if (path_rc != SQLITE_OK) { rc = SQLITE_ERROR; break; }
+                    sqlite3_bind_int64(path_stmt, 1, context->graph_id);
+                    sqlite3_bind_int64(path_stmt, 2, node_id);
+                    while ((path_rc = sqlite3_step(path_stmt)) == SQLITE_ROW)
+                        own_count++;
+                    sqlite3_finalize(path_stmt);
+                    if (path_rc != SQLITE_DONE ||
+                        next_count + own_count > GS_DEP_TREE_MAX_CONTEXT_PATHS) {
+                        context->result->unresolved_count++;
+                        (void)gs_dep_tree_add_edge(context, node_id, name, child_id, 1,
+                            "LIMIT_REACHED", "Inherited RPATH context limit reached.");
+                        continue;
+                    }
+                    next_count += own_count;
+                }
+                if (next_count > 0) {
+                    next_paths = calloc(next_count, sizeof(*next_paths));
+                    if (next_paths == NULL) { rc = SQLITE_NOMEM; break; }
+                    for (j = 0; j < inherited_count; ++j)
+                        next_paths[j] = inherited_paths[j];
+                    if (own_count > 0) {
+                        size_t at = inherited_count;
+                        path_rc = sqlite3_prepare_v2(context->db,
+                            "SELECT expanded_path FROM dependency_graph_search_paths "
+                            "WHERE graph_id=?1 AND node_id=?2 AND tag='DT_RPATH' "
+                            "AND state='PROBE_PATH' ORDER BY id;",
+                            -1, &path_stmt, NULL);
+                        if (path_rc != SQLITE_OK) {
+                            free(next_paths); rc = SQLITE_ERROR; break;
+                        }
+                        sqlite3_bind_int64(path_stmt, 1, context->graph_id);
+                        sqlite3_bind_int64(path_stmt, 2, node_id);
+                        while ((path_rc = sqlite3_step(path_stmt)) == SQLITE_ROW &&
+                               at < next_count) {
+                            const unsigned char *raw = sqlite3_column_text(path_stmt, 0);
+                            next_paths[at] = strdup(raw != NULL ? (const char *)raw : "");
+                            if (next_paths[at] == NULL) { path_rc = SQLITE_NOMEM; break; }
+                            at++;
+                        }
+                        sqlite3_finalize(path_stmt);
+                        if (path_rc != SQLITE_DONE) {
+                            for (j = inherited_count; j < at; ++j) free((void *)next_paths[j]);
+                            free(next_paths); rc = SQLITE_ERROR; break;
+                        }
+                    }
+                }
+                if (gs_dep_tree_visit(context, resolved, depth + 1, child_id,
+                                      next_ancestors, ancestor_count + 1,
+                                      next_paths, next_count) != 0) {
+                    if (next_paths != NULL) {
+                        for (j = inherited_count; j < next_count; ++j)
+                            free((void *)next_paths[j]);
+                        free(next_paths);
+                    }
+                    rc = SQLITE_ERROR; break;
+                }
+                if (next_paths != NULL) {
+                    for (j = inherited_count; j < next_count; ++j)
+                        free((void *)next_paths[j]);
+                    free(next_paths);
                 }
             }
         } else if (incompatible) {
@@ -1645,7 +1771,7 @@ int gs_dependency_build_tree(
     {
         const char *ancestors[1];
         if (gs_dep_tree_visit(&context, root_path, 0, root_node_id,
-                              ancestors, 0) != 0) {
+                              ancestors, 0, NULL, 0) != 0) {
             result->status = GS_DEP_UNKNOWN;
             return -1;
         }
