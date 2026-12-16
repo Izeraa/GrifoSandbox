@@ -44,6 +44,36 @@ static void check_tree(const char *program, const char *leaf_state)
                       "libgrifo_rpath_a.so", "RESOLVED");
     assert_edge_state((sqlite3 *)manager.database, tree.graph_id,
                       "libgrifo_rpath_b.so", leaf_state);
+    {
+        sqlite3_stmt *stmt = NULL;
+        sqlite3 *db = (sqlite3 *)manager.database;
+        assert(sqlite3_prepare_v2(db,
+            "SELECT COUNT(*) FROM dependency_graph_edges e "
+            "JOIN dependency_graph_edge_contexts ec ON ec.edge_id=e.id "
+            "WHERE e.graph_id=?1 AND e.dependency_name=?2;",
+            -1, &stmt, NULL) == SQLITE_OK);
+        sqlite3_bind_int64(stmt, 1, tree.graph_id);
+        sqlite3_bind_text(stmt, 2, "libgrifo_rpath_a.so", -1, SQLITE_STATIC);
+        assert(sqlite3_step(stmt) == SQLITE_ROW);
+        assert(sqlite3_column_int64(stmt, 0) >= 1);
+        sqlite3_finalize(stmt);
+        stmt = NULL;
+        assert(sqlite3_prepare_v2(db,
+            "SELECT COUNT(*) FROM dependency_graph_resolution_contexts "
+            "WHERE graph_id=?1;",
+            -1, &stmt, NULL) == SQLITE_OK);
+        sqlite3_bind_int64(stmt, 1, tree.graph_id);
+        assert(sqlite3_step(stmt) == SQLITE_ROW);
+        assert(sqlite3_column_int64(stmt, 0) >=
+               (sqlite3_stricmp(leaf_state, "RESOLVED") == 0 ? 3 : 2));
+        sqlite3_finalize(stmt);
+        stmt = NULL;
+        assert(sqlite3_prepare_v2(db, "PRAGMA user_version;", -1,
+                                  &stmt, NULL) == SQLITE_OK);
+        assert(sqlite3_step(stmt) == SQLITE_ROW);
+        assert(sqlite3_column_int(stmt, 0) == 4);
+        sqlite3_finalize(stmt);
+    }
     gs_dependency_manager_close(&manager);
     assert(unlink(database_path) == 0);
 }
