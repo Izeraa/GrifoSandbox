@@ -40,6 +40,31 @@ int main(int argc, char **argv)
     assert(tree.status == GS_DEP_UNKNOWN);
     db = (sqlite3 *)manager.database;
 
+    {
+        sqlite3_stmt *debug_stmt = NULL;
+        assert(sqlite3_prepare_v2(db,
+            "SELECT path,state FROM dependency_graph_nodes WHERE graph_id=?1 ORDER BY id;",
+            -1, &debug_stmt, NULL) == SQLITE_OK);
+        sqlite3_bind_int64(debug_stmt, 1, tree.graph_id);
+        while (sqlite3_step(debug_stmt) == SQLITE_ROW) {
+            fprintf(stderr, "DEBUG NODE: %s [%s]\\n",
+                sqlite3_column_text(debug_stmt, 0),
+                sqlite3_column_text(debug_stmt, 1));
+        }
+        sqlite3_finalize(debug_stmt);
+        assert(sqlite3_prepare_v2(db,
+            "SELECT dependency_name,state,detail FROM dependency_graph_edges WHERE graph_id=?1 ORDER BY id;",
+            -1, &debug_stmt, NULL) == SQLITE_OK);
+        sqlite3_bind_int64(debug_stmt, 1, tree.graph_id);
+        while (sqlite3_step(debug_stmt) == SQLITE_ROW) {
+            fprintf(stderr, "DEBUG EDGE: %s [%s] %s\\n",
+                sqlite3_column_text(debug_stmt, 0),
+                sqlite3_column_text(debug_stmt, 1),
+                sqlite3_column_text(debug_stmt, 2));
+        }
+        sqlite3_finalize(debug_stmt);
+    }
+
     /* One physical shared object must retain two independent RPATH contexts. */
     assert(scalar(db,
         "SELECT COUNT(*) FROM dependency_graph_nodes "
