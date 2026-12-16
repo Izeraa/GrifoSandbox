@@ -218,10 +218,10 @@ $(ANCESTRAL_RPATH_CONSUMER): tests/dependency_ancestral_consumer.c $(ANCESTRAL_R
 	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $< -L$(ANCESTRAL_RPATH_DIR)/middle_candidate -lgrifo_ancestral_leaf -Wl,-rpath-link,$(ANCESTRAL_RPATH_DIR)/middle_candidate -Wl,-soname,libgrifo_ancestral_consumer.so -o $@
 
 $(ANCESTRAL_RPATH_MIDDLE): tests/dependency_ancestral_middle.c $(ANCESTRAL_RPATH_CONSUMER)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $< -L$(ANCESTRAL_RPATH_DIR)/consumer -lgrifo_ancestral_consumer -Wl,--disable-new-dtags -Wl,-rpath,'$ORIGIN/../middle_candidate' -Wl,-soname,libgrifo_ancestral_middle.so -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $< -L$(ANCESTRAL_RPATH_DIR)/consumer -lgrifo_ancestral_consumer -Wl,--disable-new-dtags -Wl,-rpath,'$$ORIGIN/../middle_candidate' -Wl,-soname,libgrifo_ancestral_middle.so -o $@
 
 $(ANCESTRAL_RPATH_ROOT): tests/dependency_ancestral_root.c $(ANCESTRAL_RPATH_MIDDLE) $(ANCESTRAL_RPATH_ROOT_LEAF)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(ANCESTRAL_RPATH_DIR)/middle -lgrifo_ancestral_middle -Wl,-rpath-link,$(ANCESTRAL_RPATH_DIR)/consumer -Wl,-rpath-link,$(ANCESTRAL_RPATH_DIR)/middle_candidate -Wl,--disable-new-dtags -Wl,-rpath,'$ORIGIN/../middle:$ORIGIN/../consumer:$ORIGIN/../root_candidate' -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(ANCESTRAL_RPATH_DIR)/middle -lgrifo_ancestral_middle -Wl,-rpath-link,$(ANCESTRAL_RPATH_DIR)/consumer -Wl,-rpath-link,$(ANCESTRAL_RPATH_DIR)/middle_candidate -Wl,--disable-new-dtags -Wl,-rpath,'$$ORIGIN/../middle:$$ORIGIN/../consumer:$$ORIGIN/../root_candidate' -o $@
 
 $(TEST_DEPENDENCY_ANCESTRAL_RPATH): tests/test_dependency_ancestral_rpath.c $(LIB) $(ANCESTRAL_RPATH_ROOT) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -lsqlite3 -o $@
