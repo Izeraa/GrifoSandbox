@@ -100,6 +100,7 @@
 - [x] Extrair e persistir metadados ELF DT_RPATH/DT_RUNPATH e expansão inicial de $ORIGIN.
 - [x] Usar RPATH/RUNPATH na resolução inicial da árvore, com precedência parcial documentada e teste de RUNPATH.
 - [x] Implementar propagação inicial de DT_RPATH, precedência do RPATH local e busca herdada do ancestral mais próximo, com fixtures diferenciais contra glibc.
+- [x] Resolver caminhos absolutos em DT_NEEDED por inspeção direta e teste de integração; caminhos relativos com barra permanecem UNKNOWN sem contexto de execução.
 - [ ] Reproduzir integralmente a ordem do dynamic loader, incluindo cache, LD_LIBRARY_PATH, hwcaps, tokens e combinações ainda não cobertas.
 - [ ] Implementar resolução completa de bibliotecas, loader, arquitetura e ABI.
 - [ ] Implementar verificações de recursos do sistema e permissões.
