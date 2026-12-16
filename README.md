@@ -6,7 +6,7 @@ O Grifo Sandbox é um projeto autocontido de execução controlada para IAs e ap
 
 ## Independência
 
-Esta pasta está dentro do repositório Grifo Agent por conveniência inicial, mas deve permanecer autocontida para futura extração. Código, módulos, dependências, configurações, bancos de dados, testes e documentação específicos devem ficar dentro de `GrifoSandbox/`.
+Este repositório é a casa independente do Grifo Sandbox. O projeto mantém seu próprio código, módulos, dependências, configurações, bancos de dados, testes, documentação e CI. O Grifo Agent pode consumir o Sandbox como componente externo, sem acoplar os dois ciclos de desenvolvimento.
 
 ## Modelo de armazenamento
 
