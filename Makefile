@@ -118,10 +118,33 @@ $(RUNPATH_FIXTURE_ROOT): tests/dependency_rpath_root.c $(RPATH_FIXTURE_A) $(RPAT
 $(TEST_DEPENDENCY_RPATH): tests/test_dependency_rpath.c $(LIB) $(RPATH_FIXTURE_ROOT) $(RUNPATH_FIXTURE_ROOT) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -lsqlite3 -o $@
 
+$(CONTEXT_LEAF_A): tests/dependency_context_leaf.c | $(BUILD_DIR)
+	mkdir -p $(CONTEXT_FIXTURE_DIR)/branchA $(CONTEXT_FIXTURE_DIR)/branchC $(CONTEXT_FIXTURE_DIR)/common $(CONTEXT_FIXTURE_DIR)/libA $(CONTEXT_FIXTURE_DIR)/libC $(CONTEXT_FIXTURE_DIR)/bin
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $< -Wl,-soname,libgrifo_context_leaf.so -o $@
+
+$(CONTEXT_LEAF_C): tests/dependency_context_leaf.c | $(BUILD_DIR)
+	mkdir -p $(CONTEXT_FIXTURE_DIR)/branchA $(CONTEXT_FIXTURE_DIR)/branchC $(CONTEXT_FIXTURE_DIR)/common $(CONTEXT_FIXTURE_DIR)/libA $(CONTEXT_FIXTURE_DIR)/libC $(CONTEXT_FIXTURE_DIR)/bin
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $< -Wl,-soname,libgrifo_context_leaf.so -o $@
+
+$(CONTEXT_SHARED): tests/dependency_context_shared.c $(CONTEXT_LEAF_A)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $< -L$(CONTEXT_FIXTURE_DIR)/branchA -lgrifo_context_leaf -Wl,-soname,libgrifo_context_shared.so -o $@
+
+$(CONTEXT_LIB_A): tests/dependency_context_a.c $(CONTEXT_SHARED) $(CONTEXT_LEAF_A)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $< -L$(CONTEXT_FIXTURE_DIR)/common -lgrifo_context_shared -Wl,-rpath-link,$(CONTEXT_FIXTURE_DIR)/branchA -Wl,--disable-new-dtags -Wl,-rpath,'$$ORIGIN/../common:$$ORIGIN/../branchA' -Wl,-soname,libgrifo_context_a.so -o $@
+
+$(CONTEXT_LIB_C): tests/dependency_context_c.c $(CONTEXT_SHARED) $(CONTEXT_LEAF_C)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $< -L$(CONTEXT_FIXTURE_DIR)/common -lgrifo_context_shared -Wl,-rpath-link,$(CONTEXT_FIXTURE_DIR)/branchC -Wl,--disable-new-dtags -Wl,-rpath,'$$ORIGIN/../common:$$ORIGIN/../branchC' -Wl,-soname,libgrifo_context_c.so -o $@
+
+$(CONTEXT_FIXTURE_ROOT): tests/dependency_context_root.c $(CONTEXT_LIB_A) $(CONTEXT_LIB_C) $(CONTEXT_LEAF_C)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(CONTEXT_FIXTURE_DIR)/libA -lgrifo_context_a -L$(CONTEXT_FIXTURE_DIR)/libC -lgrifo_context_c -Wl,-rpath-link,$(CONTEXT_FIXTURE_DIR)/common -Wl,-rpath-link,$(CONTEXT_FIXTURE_DIR)/branchA -Wl,-rpath-link,$(CONTEXT_FIXTURE_DIR)/branchC -Wl,--enable-new-dtags -Wl,-rpath,'$$ORIGIN/../libA:$$ORIGIN/../libC' -o $@
+
+$(TEST_DEPENDENCY_CONTEXT): tests/test_dependency_context.c $(LIB) $(CONTEXT_FIXTURE_ROOT) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -lsqlite3 -o $@
+
 $(TEST_DEPENDENCY): tests/test_dependency.c $(LIB) $(TEST_DEPENDENCY_FIXTURE) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(TEST_DEPENDENCY_FIXTURE) $(LIB) -Wl,-rpath,'$$ORIGIN' -lsqlite3 -o $@
 
-test: $(TEST_CORE) $(TEST_PROCESS) $(TEST_PROCFS_HELPER) $(TEST_RESOURCE) $(TEST_NAMESPACE) $(TEST_USER_NAMESPACE) $(TEST_USER_NAMESPACE_INTEGRATION) $(TEST_FILESYSTEM) $(TEST_PID_MANAGER) $(TEST_DEPENDENCY) $(TEST_DEPENDENCY_RPATH)
+test: $(TEST_CORE) $(TEST_PROCESS) $(TEST_PROCFS_HELPER) $(TEST_RESOURCE) $(TEST_NAMESPACE) $(TEST_USER_NAMESPACE) $(TEST_USER_NAMESPACE_INTEGRATION) $(TEST_FILESYSTEM) $(TEST_PID_MANAGER) $(TEST_DEPENDENCY) $(TEST_DEPENDENCY_RPATH) $(TEST_DEPENDENCY_CONTEXT)
 	./$(TEST_CORE)
 	./$(TEST_PROCESS) ./$(TEST_PROCFS_HELPER)
 	./$(TEST_RESOURCE)
@@ -134,6 +157,7 @@ test: $(TEST_CORE) $(TEST_PROCESS) $(TEST_PROCFS_HELPER) $(TEST_RESOURCE) $(TEST
 	$(RPATH_FIXTURE_ROOT)
 	! $(RUNPATH_FIXTURE_ROOT)
 	./$(TEST_DEPENDENCY_RPATH) $(RPATH_FIXTURE_ROOT) $(RUNPATH_FIXTURE_ROOT)
+	./$(TEST_DEPENDENCY_CONTEXT) $(CONTEXT_FIXTURE_ROOT)
 
 clean:
 	rm -rf $(BUILD_DIR)
