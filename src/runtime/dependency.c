@@ -1475,11 +1475,6 @@ static int gs_dep_tree_resolve_name(gs_dep_tree_context_t *context,
             size_t candidate_count = 0, local_count = 0, j;
             sqlite3_stmt *path_stmt = NULL;
             int path_rc = SQLITE_DONE;
-            for (j = 0; j < inherited_count; ++j) {
-                if (candidate_count >= GS_DEP_TREE_MAX_CONTEXT_PATHS * 2U)
-                    return 0;
-                candidates[candidate_count++] = inherited_paths[j];
-            }
             if (has_runpath == 0) {
                 path_rc = sqlite3_prepare_v2(context->db,
                     "SELECT expanded_path FROM dependency_graph_search_paths "
@@ -1503,19 +1498,28 @@ static int gs_dep_tree_resolve_name(gs_dep_tree_context_t *context,
                 sqlite3_finalize(path_stmt);
                 if (path_rc != SQLITE_DONE) return -1;
             }
+            if (inherited_count > GS_DEP_TREE_MAX_CONTEXT_PATHS * 2U -
+                                 candidate_count) return 0;
+            for (j = 0; j < inherited_count; ++j)
+                candidates[candidate_count++] = inherited_paths[j];
             {
                 char selected[PATH_MAX] = "";
+                size_t selected_priority = 0;
                 int selected_once = 0, ambiguous = 0;
                 for (j = 0; j < candidate_count; ++j) {
                     char candidate[PATH_MAX] = "";
+                    size_t priority = j < local_count ? 0U : 1U;
                     probe = gs_dep_probe_library_directory(candidates[j], name,
                                                             candidate, sizeof(candidate));
                     if (probe < 0) *incompatible = 1;
                     if (probe == 1) {
-                        if (!selected_once) {
+                        if (!selected_once || priority < selected_priority) {
                             (void)snprintf(selected, sizeof(selected), "%s", candidate);
+                            selected_priority = priority;
                             selected_once = 1;
-                        } else if (strcmp(selected, candidate) != 0) {
+                            ambiguous = 0;
+                        } else if (priority == selected_priority &&
+                                   strcmp(selected, candidate) != 0) {
                             ambiguous = 1;
                         }
                     }
