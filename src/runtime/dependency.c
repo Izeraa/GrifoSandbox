@@ -1775,10 +1775,16 @@ static int gs_dep_tree_record_search_paths(gs_dep_tree_context_t *context,
     const char *tags[64];
     size_t count = 0, nph, i;
     char origin[PATH_MAX];
+    char canonical_path[PATH_MAX];
     char *slash;
     sqlite3_stmt *ins = NULL;
-    if (path == NULL || strlen(path) >= sizeof(origin)) return -1;
-    (void)snprintf(origin, sizeof(origin), "%s", path);
+    /*
+     * $ORIGIN is an absolute directory token. Callers may pass a relative
+     * executable path (for example, ./build/program), so normalize the
+     * inspected ELF path before deriving its containing directory.
+     */
+    if (path == NULL || realpath(path, canonical_path) == NULL) return -1;
+    (void)snprintf(origin, sizeof(origin), "%s", canonical_path);
     slash = strrchr(origin, '/');
     if (slash == NULL) return -1;
     if (slash == origin) slash[1] = '\0'; else *slash = '\0';
