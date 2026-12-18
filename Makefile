@@ -124,7 +124,7 @@ $(TEST_USER_NAMESPACE_INTEGRATION): tests/test_user_namespace_integration.c $(LI
 $(TEST_FILESYSTEM): tests/test_filesystem.c $(LIB) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -o $@
 
-$(TEST_PID_MANAGER): tests/test_pid_manager.c $(LIB) | $(BUILD_DIR)
+$(TEST_PID_MANAGER): tests/test_pid_manager.c include/grifo_sandbox/pid_manager.h include/grifo_sandbox/security.h $(LIB) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -o $@
 
 $(TEST_DEPENDENCY_FIXTURE): tests/dependency_fixture.c | $(BUILD_DIR)
