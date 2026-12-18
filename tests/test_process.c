@@ -385,6 +385,29 @@ int main(int argc, char **argv)
     gs_process_result_free(&result);
 
     /*
+     * The user-namespace setup handshake shares the process deadline.
+     * Hosts that deny unprivileged user namespaces report SKIP, not PASS.
+     */
+    {
+        gs_user_namespace_config_t user_ns = {
+            0, (unsigned int)geteuid(), 1,
+            0, (unsigned int)getegid(), 1
+        };
+        spec.argv = sleep_cmd;
+        spec.timeout_ms = 1;
+        gs_process_status_t status = gs_process_run_with_user_namespace(
+            &spec, NULL, &empty_ns, &user_ns, &result);
+        if (status == GS_PROCESS_ERROR_SYSTEM) {
+            puts("test_process: SKIP user namespace timeout (kernel/host denied setup)");
+        } else {
+            assert(status == GS_PROCESS_OK);
+            assert(result.timed_out);
+            gs_process_result_free(&result);
+        }
+        spec.timeout_ms = 0;
+    }
+
+    /*
      * PID namespace integration: the workload must see the Grifo init as
      * its parent (PID 1). Exit 125 means the host denied namespace creation.
      */
