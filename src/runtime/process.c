@@ -6,6 +6,7 @@
 #include "grifo_sandbox/pid_manager.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdlib.h>
@@ -54,8 +55,24 @@ static void close_fd(int *fd)
 
 static int valid_spec(const gs_process_spec_t *spec)
 {
-    return spec != NULL && spec->argv != NULL &&
-           spec->argv[0] != NULL && spec->argv[0][0] != '\0';
+    size_t i;
+    if (spec == NULL || spec->argv == NULL ||
+        spec->argv[0] == NULL || spec->argv[0][0] == '\\0')
+        return 0;
+    if (spec->stdin_mode != GS_PROCESS_STDIN_INHERIT &&
+        spec->stdin_mode != GS_PROCESS_STDIN_DEV_NULL &&
+        spec->stdin_mode != GS_PROCESS_STDIN_FD)
+        return 0;
+    if (spec->stdin_mode == GS_PROCESS_STDIN_FD && spec->stdin_fd < 0)
+        return 0;
+    if (spec->envp != NULL) {
+        for (i = 0; spec->envp[i] != NULL; ++i) {
+            if (strchr(spec->envp[i], '=') == NULL ||
+                spec->envp[i][0] == '=')
+                return 0;
+        }
+    }
+    return 1;
 }
 
 static long long monotonic_ms(void)
@@ -256,6 +273,15 @@ static gs_process_status_t process_run_internal(
                 chdir(filesystem->working_directory) != 0)
                 _exit(126);
         }
+        if (spec->stdin_mode == GS_PROCESS_STDIN_DEV_NULL) {
+            int null_fd = open("/dev/null", O_RDONLY);
+            if (null_fd < 0 || dup2(null_fd, STDIN_FILENO) < 0)
+                _exit(126);
+            if (null_fd != STDIN_FILENO) close(null_fd);
+        } else if (spec->stdin_mode == GS_PROCESS_STDIN_FD &&
+                   dup2(spec->stdin_fd, STDIN_FILENO) < 0) {
+            _exit(126);
+        }
         if (dup2(out_pipe[1], STDOUT_FILENO) < 0 ||
             dup2(err_pipe[1], STDERR_FILENO) < 0)
             _exit(126);
@@ -309,7 +335,11 @@ static gs_process_status_t process_run_internal(
         if (security != NULL &&
             gs_security_apply(security) != GS_SECURITY_OK)
             _exit(126);
-        execvp(spec->argv[0], (char *const *)spec->argv);
+        if (spec->envp != NULL)
+            execvpe(spec->argv[0], (char *const *)spec->argv,
+                    (char *const *)spec->envp);
+        else
+            execvp(spec->argv[0], (char *const *)spec->argv);
         _exit(errno == ENOENT ? 127 : 126);
     }
 
