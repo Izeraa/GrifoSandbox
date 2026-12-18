@@ -4,6 +4,10 @@
 
 O Grifo Sandbox é um projeto autocontido de execução controlada para IAs e aplicações. Poderá ser usado pelo Grifo Agent, MuseCpp e projetos independentes.
 
+## Critérios de qualidade
+
+Nenhuma funcionalidade é considerada concluída apenas porque compila. O projeto distingue BUILD, TEST, INTEGRATION, PRIVILEGED e SECURITY, usando PASS, FAIL e SKIP sem tratar testes ignorados como aprovação. Consulte [Critérios de conclusão e validação](docs/architecture/QUALITY_GATES.md).
+
 ## Independência
 
 Este repositório é a casa independente do Grifo Sandbox. O projeto mantém seu próprio código, módulos, dependências, configurações, bancos de dados, testes, documentação e CI. O Grifo Agent pode consumir o Sandbox como componente externo, sem acoplar os dois ciclos de desenvolvimento.
