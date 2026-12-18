@@ -218,6 +218,8 @@ int main(int argc, char **argv)
     assert(unlink(database_path) == 0);
 
     assert(gs_dependency_manager_open(&manager, database_path) == 0);
+    assert(gs_dependency_manager_open(&manager, database_path) != 0);
+    assert(manager.database != NULL);
     assert(gs_dependency_add_requirement(&manager, "PROGRAM", "test-program",
                                          "libexample.so.1", ">=1", "HOST", 1) == 0);
     assert(gs_dependency_add_requirement(&manager, "PROGRAM", "test-program",
