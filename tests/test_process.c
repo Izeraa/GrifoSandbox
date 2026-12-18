@@ -78,6 +78,7 @@ static void test_timeout_is_not_extended_by_signals(void)
     }
     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     assert(sigaction(SIGUSR1, &previous, NULL) == 0);
+    puts("test_process: timeout preserved under repeated signals");
 }
 
 static int probe_user_namespace(void)
