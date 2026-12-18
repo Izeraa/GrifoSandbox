@@ -21,6 +21,23 @@
 #include <sys/stat.h>
 #include <sched.h>
 
+static int probe_user_namespace(void)
+{
+    pid_t child = fork();
+    int status = 0;
+    pid_t waited;
+
+    if (child < 0) return -1;
+    if (child == 0) {
+        _exit(gs_user_namespace_enter() == GS_USER_NAMESPACE_OK ? 0 : 1);
+    }
+    do {
+        waited = waitpid(child, &status, 0);
+    } while (waited < 0 && errno == EINTR);
+    if (waited != child || !WIFEXITED(status)) return -1;
+    return WEXITSTATUS(status) == 0 ? 1 : 0;
+}
+
 static void run_parallel_pid_namespace_worker(void)
 {
     const char *argv[] = {
@@ -393,13 +410,16 @@ int main(int argc, char **argv)
             0, (unsigned int)geteuid(), 1,
             0, (unsigned int)getegid(), 1
         };
-        spec.argv = sleep_cmd;
-        spec.timeout_ms = 1;
-        gs_process_status_t status = gs_process_run_with_user_namespace(
-            &spec, NULL, &empty_ns, &user_ns, &result);
-        if (status == GS_PROCESS_ERROR_SYSTEM) {
-            puts("test_process: SKIP user namespace timeout (kernel/host denied setup)");
+        int namespace_available = probe_user_namespace();
+        assert(namespace_available >= 0);
+        if (!namespace_available) {
+            puts("test_process: SKIP user namespace timeout (kernel/host denied unshare)");
         } else {
+            gs_process_status_t status;
+            spec.argv = sleep_cmd;
+            spec.timeout_ms = 1;
+            status = gs_process_run_with_user_namespace(
+                &spec, NULL, &empty_ns, &user_ns, &result);
             assert(status == GS_PROCESS_OK);
             assert(result.timed_out);
             gs_process_result_free(&result);
