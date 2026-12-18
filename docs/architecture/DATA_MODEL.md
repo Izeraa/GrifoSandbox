@@ -2,7 +2,7 @@
 
 **Estado:** proposta inicial de modelo lógico. Não implementado e ainda sujeito a revisão antes de congelar o schema de transporte ou os bindings C11.
 
-Este documento complementa [PUBLIC_API.md](PUBLIC_API.md). Ele define o significado dos dados, não sua codificação em JSON, structs C, Rust ou protocolo IPC.
+Este documento complementa [PUBLIC_API.md](PUBLIC_API.md) e [SERIALIZATION.md](SERIALIZATION.md). Ele define o significado dos dados, enquanto SERIALIZATION.md registra a proposta de codificação JSON e binding C11.
 
 ## 1. Regras gerais
 
