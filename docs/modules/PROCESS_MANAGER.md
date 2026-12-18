@@ -13,6 +13,7 @@ A interface pública está em `include/grifo_sandbox/process.h`.
 - Recebe vetor de argumentos terminado em NULL.
 - Usa `execvp` para iniciar o executável diretamente; não invoca shell implicitamente.
 - Permite diretório de trabalho opcional.
+- **Limitação atual:** o processo herda o ambiente (`environ`) e o stdin do chamador. Ainda não existe allowlist de variáveis nem configuração de stdin por descritor/modo.
 - A chamada é síncrona.
 - `timeout_ms = 0` significa sem timeout.
 - `max_output_bytes = 0` significa sem limite; quando definido, o limite é aplicado separadamente a stdout e stderr.
@@ -52,7 +53,7 @@ A integração oferece PID namespace com init/reaper, redução de capabilities 
 
 O grupo de processos ajuda a encerrar processos descendentes pertencentes ao grupo, mas não é uma fronteira de segurança: um descendente pode criar outro grupo/sessão. O timeout também pode ser acionado enquanto descendentes mantêm stdout/stderr abertos.
 
-Não executar código não confiável com esta API antes de implementar e validar as demais camadas de isolamento.
+Não executar código não confiável com esta API antes de implementar e validar as demais camadas de isolamento. Como o ambiente e o stdin são herdados, variáveis com tokens/segredos e dados enviados ao stdin do processo chamador podem ser expostos ao workload. Até existir uma API explícita de ambiente sanitizado e stdin controlado, não mantenha segredos no ambiente do processo hospedeiro ao executar workloads que não sejam confiáveis.
 
 ## Testes
 
