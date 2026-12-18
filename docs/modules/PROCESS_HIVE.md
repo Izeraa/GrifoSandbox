@@ -36,7 +36,7 @@ Cada colmeia independente recebe seu próprio PID namespace. Namespaces PID pode
 
 ## 3. Responsabilidades do PID Manager
 
-O módulo **PID Manager** está iniciado em `include/grifo_sandbox/pid_manager.h` e `src/runtime/pid_manager.c`. A API `gs_pid_manager_supervise()` inicia o workload como filho, instala handlers para sinais de término, ativa `PR_SET_CHILD_SUBREAPER`, recolhe filhos adotados e encerra o grupo de processos após a saída da missão. O `Namespace Manager` agora aceita `GS_NAMESPACE_PID`; `gs_namespace_enter()` prepara `CLONE_NEWPID`, e o `Process Manager` faz o `fork()` obrigatório depois dessa chamada. O filho resultante é o PID 1 e chama `gs_pid_manager_supervise()`. O processo launcher permanece no namespace ancestral e aguarda o resultado do init.
+O módulo **PID Manager** está iniciado em `include/grifo_sandbox/pid_manager.h` e `src/runtime/pid_manager.c`. A API `gs_pid_manager_supervise()` inicia o workload como filho, instala handlers para sinais de término, ativa `PR_SET_CHILD_SUBREAPER`, recolhe filhos adotados e encerra o grupo de processos após a saída da missão. A variante `gs_pid_manager_supervise_with_security()` aplica a política de capabilities/seccomp no filho de workload depois do fork, mantendo o PID 1 livre para supervisionar. O `Namespace Manager` agora aceita `GS_NAMESPACE_PID`; `gs_namespace_enter()` prepara `CLONE_NEWPID`, e o `Process Manager` faz o `fork()` obrigatório depois dessa chamada. O filho resultante é o PID 1 e chama `gs_pid_manager_supervise()`. O processo launcher permanece no namespace ancestral e aguarda o resultado do init.
 
 As responsabilidades completas do módulo são:
 
@@ -159,7 +159,9 @@ A montagem depende de mount namespace, permissões e preparação do rootfs. O c
 - [x] Adicionar teste de integração de encerramento independente entre duas colmeias concorrentes; execução depende de host que permita PID namespaces.
 
 ### Fase D — integração completa
-- [x] Encadear a preparação existente de Filesystem Manager, Security Manager e FD Manager antes de criar o init PID 1.
+- [x] Corrigir a ordem da allowlist seccomp mínima para não bloquear o fork e as operações internas do PID 1; aplicar o filtro no filho de workload.
+- [ ] Executar positivamente a combinação PID namespace + allowlist mínima em host que permita `unshare(CLONE_NEWPID)`; o CI atual reportou SKIP.
+- [x] Encadear a preparação existente de Filesystem Manager e FD Manager antes de criar o init PID 1; quando solicitada, aplicar a política de Security Manager somente no filho de workload após o fork interno do supervisor.
 - [x] Integrar montagem opcional de `/proc` ao Filesystem Manager.
 - [x] Adicionar teste de integração de visibilidade do procfs, com SKIP explícito quando o host não permitir namespaces/mounts.
 - [x] Adicionar teste do caminho completo `gs_process_run_with_filesystem()` com rootfs temporários, `pivot_root`, PID namespace e procfs montado pelo PID 1.
