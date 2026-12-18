@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <sys/types.h>
+#include "grifo_sandbox/security.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -41,6 +42,18 @@ typedef struct gs_pid_result {
 gs_pid_status_t gs_pid_manager_supervise(
     const char *const argv[],
     const gs_pid_config_t *config,
+    gs_pid_result_t *result);
+
+/*
+ * Variant that applies the requested security profile inside the workload
+ * child, after the supervisor has completed its fork and setup operations.
+ * This is required for restrictive seccomp allowlists with a PID-namespace
+ * supervisor. A NULL security pointer preserves the ordinary behavior.
+ */
+gs_pid_status_t gs_pid_manager_supervise_with_security(
+    const char *const argv[],
+    const gs_pid_config_t *config,
+    const gs_security_config_t *security,
     gs_pid_result_t *result);
 
 const char *gs_pid_status_string(gs_pid_status_t status);
