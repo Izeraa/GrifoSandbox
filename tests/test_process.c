@@ -39,7 +39,7 @@ static void test_timeout_is_not_extended_by_signals(void)
 {
     struct sigaction action, previous;
     const char *sleep_command[] = { "/bin/sh", "-c", "sleep 3", NULL };
-    gs_process_spec_t timed_spec = { sleep_command, NULL, 80, 0 };
+    gs_process_spec_t timed_spec = { sleep_command, NULL, 80, 0 , NULL, GS_PROCESS_STDIN_INHERIT, -1};
     gs_process_result_t timed_result = {0};
     pid_t sender;
     int status = 0;
@@ -104,7 +104,7 @@ static void run_parallel_pid_namespace_worker(void)
         "/bin/sh", "-c", "test \"$$\" -gt 1 && sleep 1", NULL
     };
     gs_namespace_config_t namespaces = { GS_NAMESPACE_PID };
-    gs_process_spec_t spec = { argv, NULL, 5000, 0 };
+    gs_process_spec_t spec = { argv, NULL, 5000, 0 , NULL, GS_PROCESS_STDIN_INHERIT, -1};
     gs_process_result_t result = {0};
     gs_process_status_t status = gs_process_run_with_namespaces(
         &spec, NULL, &namespaces, &result);
@@ -161,7 +161,7 @@ static void run_parallel_procfs_worker(int index, const char *helper_path)
         GS_NAMESPACE_MOUNT | GS_NAMESPACE_PID
     };
     gs_filesystem_config_t filesystem = { rootfs, NULL, NULL, 0, 1 };
-    gs_process_spec_t spec = { NULL, NULL, 5000, 0 };
+    gs_process_spec_t spec = { NULL, NULL, 5000, 0 , NULL, GS_PROCESS_STDIN_INHERIT, -1};
     gs_process_result_t result = {0};
     gs_process_status_t process_status = GS_PROCESS_ERROR_SYSTEM;
     int exit_code = -1;
@@ -220,7 +220,7 @@ int main(int argc, char **argv)
     const char *large[] = {"/bin/sh", "-c", "printf 1234567890", NULL};
     const char *check_pid1_parent[] = {"/bin/sh", "-c", "test \"$PPID\" -eq 1", NULL};
     gs_namespace_config_t pid_ns = { GS_NAMESPACE_PID };
-    gs_process_spec_t spec = {echo, NULL, 0, 0};
+    gs_process_spec_t spec = {echo, NULL, 0, 0, NULL, GS_PROCESS_STDIN_INHERIT, -1};
     gs_security_config_t security = {
         GS_SECURITY_NO_NEW_PRIVS | GS_SECURITY_DROP_CAPABILITIES |
         GS_SECURITY_RESTRICT_SYSCALLS
@@ -571,6 +571,41 @@ int main(int argc, char **argv)
             assert(WIFEXITED(statuses[1]) && WEXITSTATUS(statuses[1]) == 0);
             puts("test_process: parallel full rootfs procfs isolation passed");
         }
+    }
+
+
+    /* Explicit environment must not expose variables from the host process. */
+    {
+        const char *controlled_env[] = {
+            "PATH=/usr/bin:/bin", "GRIFO_CONTROLLED=yes", NULL
+        };
+        const char *check_env[] = {
+            "/bin/sh", "-c",
+            "test \"$GRIFO_HOST_SECRET\" = \"\" && "
+            "test \"$GRIFO_CONTROLLED\" = yes", NULL
+        };
+        assert(setenv("GRIFO_HOST_SECRET", "host-secret-must-not-leak", 1) == 0);
+        spec.argv = check_env;
+        spec.envp = controlled_env;
+        spec.stdin_mode = GS_PROCESS_STDIN_DEV_NULL;
+        assert(gs_process_run(&spec, &result) == GS_PROCESS_OK);
+        assert(result.exit_code == 0);
+        gs_process_result_free(&result);
+        spec.envp = NULL;
+        spec.stdin_mode = GS_PROCESS_STDIN_INHERIT;
+        assert(unsetenv("GRIFO_HOST_SECRET") == 0);
+    }
+
+    /* /dev/null stdin is EOF and cannot consume the caller's input stream. */
+    {
+        const char *cat_cmd[] = { "/bin/cat", NULL };
+        spec.argv = cat_cmd;
+        spec.stdin_mode = GS_PROCESS_STDIN_DEV_NULL;
+        assert(gs_process_run(&spec, &result) == GS_PROCESS_OK);
+        assert(result.exit_code == 0);
+        assert(result.stdout_size == 0);
+        gs_process_result_free(&result);
+        spec.stdin_mode = GS_PROCESS_STDIN_INHERIT;
     }
 
     puts("test_process: all tests passed");
