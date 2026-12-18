@@ -510,6 +510,11 @@ int main(int argc, char **argv)
     const char *ok[] = { "/bin/sh", "-c", "exit 7", NULL };
     const char *missing[] = { "/definitely/not/a/grifo-command", NULL };
     const char *orphan[] = { "/bin/sh", "-c", "sleep 30 & exit 0", NULL };
+    const char *true_command[] = { "/bin/true", NULL };
+    gs_security_config_t minimal_security = {
+        GS_SECURITY_NO_NEW_PRIVS | GS_SECURITY_SECCOMP_ALLOWLIST_MINIMAL
+    };
+    gs_security_config_t invalid_security = { GS_SECURITY_RESTRICT_SYSCALLS };
 
     assert(gs_pid_manager_supervise(NULL, &config, &result) ==
            GS_PID_ERROR_INVALID_ARGUMENT);
@@ -532,6 +537,15 @@ int main(int argc, char **argv)
 
     assert(gs_pid_manager_supervise(missing, &config, &result) == GS_PID_OK);
     assert(result.exit_code == 127);
+    assert(result.descendants_reaped == 1);
+
+    /* The supervisor keeps its syscalls; only the workload child is filtered. */
+    assert(gs_pid_manager_supervise_with_security(
+               true_command, &config, &invalid_security, &result) ==
+           GS_PID_ERROR_INVALID_ARGUMENT);
+    assert(gs_pid_manager_supervise_with_security(
+               true_command, &config, &minimal_security, &result) == GS_PID_OK);
+    assert(result.exit_code == 0);
     assert(result.descendants_reaped == 1);
 
     test_signal_forwarding_and_descendant_cleanup();
