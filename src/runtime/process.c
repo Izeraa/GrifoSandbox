@@ -95,9 +95,10 @@ static int receive_byte_with_deadline(int fd, char *value,
             return 0;
         }
 
-        do {
-            ready = poll(&descriptor, 1, timeout);
-        } while (ready < 0 && errno == EINTR);
+        ready = poll(&descriptor, 1, timeout);
+        if (ready < 0 && errno == EINTR) {
+            continue;
+        }
 
         if (ready == 0) {
             return 0;
@@ -420,9 +421,19 @@ static gs_process_status_t process_run_internal(
             fds[count].events = POLLIN | POLLHUP;
             fds[count++].revents = 0;
         }
-        do {
+        for (;;) {
             poll_result = poll(fds, count, wait_ms);
-        } while (poll_result < 0 && errno == EINTR);
+            if (poll_result >= 0 || errno != EINTR) {
+                break;
+            }
+            if (!timed_out && spec->timeout_ms != 0) {
+                wait_ms = remaining_timeout(spec, deadline);
+                if (wait_ms == 0) {
+                    poll_result = 0;
+                    break;
+                }
+            }
+        }
         if (poll_result < 0) {
             failed = 1;
             kill_process_group(pid, group);
