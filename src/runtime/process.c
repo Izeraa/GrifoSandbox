@@ -263,8 +263,6 @@ static gs_process_status_t process_run_internal(
         if (spec->working_directory != NULL &&
             chdir(spec->working_directory) != 0)
             _exit(126);
-        if (security != NULL && gs_security_apply(security) != GS_SECURITY_OK)
-            _exit(126);
         /*
          * All handshakes and capture-pipe setup are complete. Keep only
          * stdin/stdout/stderr so host descriptors cannot cross exec.
@@ -291,8 +289,8 @@ static gs_process_status_t process_run_internal(
                     gs_filesystem_mount_proc() != GS_FILESYSTEM_OK)
                     _exit((errno == EPERM || errno == EACCES) ? 125 : 126);
                 gs_pid_status_t pid_status =
-                    gs_pid_manager_supervise(spec->argv, &pid_config,
-                                             &pid_result);
+                    gs_pid_manager_supervise_with_security(
+                        spec->argv, &pid_config, security, &pid_result);
                 if (pid_status != GS_PID_OK) _exit(126);
                 _exit(pid_result.exit_code < 0 ? 126 : pid_result.exit_code);
             }
@@ -307,6 +305,9 @@ static gs_process_status_t process_run_internal(
             _exit(126);
         }
 
+        if (security != NULL &&
+            gs_security_apply(security) != GS_SECURITY_OK)
+            _exit(126);
         execvp(spec->argv[0], (char *const *)spec->argv);
         _exit(errno == ENOENT ? 127 : 126);
     }
