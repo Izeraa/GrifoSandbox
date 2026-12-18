@@ -6,7 +6,8 @@ gs_status_t gs_runtime_init(gs_runtime_t *runtime)
         return GS_ERROR_INVALID_ARGUMENT;
     }
 
-    if (runtime->state == GS_RUNTIME_READY) {
+    if (runtime->state != GS_RUNTIME_UNINITIALIZED &&
+        runtime->state != GS_RUNTIME_STOPPED) {
         return GS_ERROR_INVALID_STATE;
     }
 
