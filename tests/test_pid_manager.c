@@ -547,6 +547,7 @@ int main(int argc, char **argv)
                true_command, &config, &minimal_security, &result) == GS_PID_OK);
     assert(result.exit_code == 0);
     assert(result.descendants_reaped == 1);
+    puts("test_pid_manager: workload seccomp boundary passed");
 
     test_signal_forwarding_and_descendant_cleanup();
     test_sigkill_after_grace_for_ignoring_descendant();
