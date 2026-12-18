@@ -12,7 +12,14 @@ O Sandbox abstrai a implementação interna do runtime. O cliente utiliza um con
 
 O Sandbox gerencia ambientes, processos, recursos, isolamento e resultados de execução. Ele não é um agente de IA, não escolhe como uma IA deve trabalhar e não pertence exclusivamente ao Grifo Agent.
 
-Grifo Agent, MuseCpp e aplicações externas são clientes potenciais da API.
+O Grifo Sandbox é uma base independente e reutilizável, não um módulo exclusivo de um único produto. Seus consumidores previstos são:
+
+- **Grifo Agent — integração direta e prioritária:** poderá solicitar ambientes, executar ferramentas e compilações, testar resultados e delegar workloads ao Sandbox por meio da API pública.
+- **OpenHat — integração futura direta:** poderá reutilizar o runtime e os contratos do Sandbox quando sua arquitetura Linux móvel estiver pronta para essa integração. A compatibilidade com dispositivos móveis/ARM64 não é presumida pela primeira plataforma Linux x86_64 e exigirá trabalho próprio.
+- **VulkanFox — benefício indireto:** poderá se beneficiar de ferramentas, compiladores, testes e processos executados pelo Sandbox, normalmente por intermédio de um cliente ou serviço integrador. Isso não torna o Sandbox responsável pelo renderer, pela interface gráfica, pelo Wayland ou pelo runtime gráfico do VulkanFox.
+- **MuseCpp e aplicações externas — clientes possíveis:** poderão consumir a mesma API pública sem depender internamente do Grifo Agent.
+
+Essas relações não criam dependência circular: os produtos consumidores dependem do contrato público do Sandbox; o Sandbox não deve depender da lógica interna, da interface ou do ciclo de vida desses produtos.
 
 ## 3. Runtime e interface
 
@@ -73,7 +80,11 @@ Operações de aquisição e retirada devem ser transacionais para evitar que cl
 
 ## 8. Autonomia do repositório
 
-A futura extração para um repositório independente não deverá exigir mudanças conceituais ou renomeações de caminhos internos. Dependências e ferramentas de build devem ser declaradas pelo próprio Sandbox. Integrações externas devem usar a API pública.
+O repositório deve permanecer independente e autocontido. Grifo Agent, OpenHat, VulkanFox e outros consumidores integram-se por contratos públicos e adaptadores quando necessários; não devem importar módulos internos nem exigir que o Sandbox conheça seus detalhes de implementação.
+
+A integração direta prioritária é com o Grifo Agent. OpenHat é um consumidor futuro cuja compatibilidade de plataforma deverá ser validada separadamente. VulkanFox é um consumidor indireto: o Sandbox oferece infraestrutura de execução e ferramentas, mas não assume responsabilidades de renderização, interface, gráficos ou sistema de janelas.
+
+Dependências e ferramentas de build devem ser declaradas pelo próprio Sandbox. Nenhum consumidor pode enfraquecer controles de isolamento ou contornar validações por meio de uma integração.
 
 ## 9. Regra de mudança
 
