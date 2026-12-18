@@ -216,6 +216,10 @@ As duas sessões são iniciadas em paralelo, cada uma com seu próprio rootfs. O
 **Interpretação:** o teste distingue sucesso de falhas de configuração e só usa o código 125 como SKIP para restrições de namespace/mount reportadas pelo caminho de execução. O resultado do CI precisa ser lido junto com as mensagens de SKIP: compilação e execução do teste não equivalem a prova de isolamento quando o host bloqueia as operações privilegiadas.
 
 
+### Teste de allowlist aplicada somente ao workload
+
+O teste `test_pid_manager` chama `gs_pid_manager_supervise_with_security()` fora de um PID namespace real, usando `/bin/true` e a allowlist mínima. Ele confirma que o supervisor consegue executar suas operações de fork, subreaper, sinais e wait sem receber o filtro, enquanto o filho do workload executa sob a política default-deny. Esse teste não substitui a integração com PID namespace real; a combinação completa permanece SKIP no CI quando o host bloqueia `CLONE_NEWPID`.
+
 ### Teste de encaminhamento de sinais e limpeza de descendentes
 
 O teste `test_pid_manager` agora cria um supervisor em processo separado e inicia uma missão que mantém um processo descendente ativo em segundo plano. Depois que o descendente registra seu PID, o teste envia `SIGTERM` ao supervisor.
