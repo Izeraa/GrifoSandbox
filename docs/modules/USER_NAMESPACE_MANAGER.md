@@ -46,6 +46,8 @@ Fluxo:
 7. Só depois do sucesso o pai libera o filho.
 8. O filho entra nos outros namespaces solicitados e chama `execvp`.
 
+O Process Manager usa um deadline monotônico comum para a execução e para o handshake do user namespace. A espera pela mensagem de prontidão usa `poll()` com o tempo restante, em vez de `recv()` bloqueante. Se o prazo expirar durante a espera, o filho é encerrado e o resultado marca `timed_out`. A gravação dos mapas pelo pai é síncrona e não pode ser interrompida por esse timeout; o prazo é verificado novamente imediatamente após a operação.
+
 Se a criação ou qualquer escrita dos mapas falhar, o filho é encerrado e o comando do cliente não é executado. Um mapa escrito com sucesso não pode ser revertido; o processo e seu namespace são descartados em caso de falha posterior.
 
 ## Exemplo
@@ -88,4 +90,4 @@ O alvo `make test` executa os dois testes. O CI compila com C11 estrito (`-Wall 
 
 **Evidência de execução:** em 14/12/2026, o workflow `Grifo Sandbox CI` executou `make clean all` e `make test` com sucesso no commit `900e548084b32fab02817f0328965d1458c50eba`. O log confirmou `test_user_namespace_integration: namespace mapping and exec passed`, ou seja, nesse runner o preflight permitiu a criação do namespace, o mapeamento UID/GID e a execução do comando dentro dele.
 
-Essa evidência cobre um ambiente Ubuntu do GitHub Actions, não uma matriz de distribuições, kernels e políticas. Um resultado `SKIP` em outro host comprova apenas que a restrição foi detectada; não comprova o caminho de sucesso do isolamento.
+Essa evidência cobre um ambiente Ubuntu do GitHub Actions, não uma matriz de distribuições, kernels e políticas. Em 18/12/2026, o teste adicional de timeout do handshake também executou sem SKIP: o preflight conseguiu criar user namespace e o Process Manager retornou com `timed_out` conforme esperado. Um resultado `SKIP` em outro host comprova apenas que a restrição foi detectada; não comprova o caminho de sucesso do isolamento.
