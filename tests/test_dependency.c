@@ -90,6 +90,18 @@ static void test_dependency_migrations(void)
     assert(fd >= 0);
     close(fd);
     assert(sqlite3_open(path, &db) == SQLITE_OK);
+    assert(sqlite3_exec(db, "PRAGMA user_version=1;", NULL, NULL, NULL) == SQLITE_OK);
+    sqlite3_close(db);
+    db = NULL;
+    assert(gs_dependency_manager_open(&manager, path) != 0);
+    assert(manager.database == NULL);
+    assert(unlink(path) == 0);
+
+    strcpy(path, "/tmp/grifo-migration-test-XXXXXX");
+    fd = mkstemp(path);
+    assert(fd >= 0);
+    close(fd);
+    assert(sqlite3_open(path, &db) == SQLITE_OK);
     assert(sqlite3_exec(db, "PRAGMA user_version=5;", NULL, NULL, NULL) == SQLITE_OK);
     sqlite3_close(db);
     db = NULL;
