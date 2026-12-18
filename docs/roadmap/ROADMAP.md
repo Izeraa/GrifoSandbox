@@ -46,7 +46,8 @@
 - [x] Testar a fronteira de segurança do PID supervisor com allowlist fora de PID namespace; teste combinado com PID namespace permanece SKIP no CI atual.
 - [x] Profile Manager inicial: resolução de CUSTOM/MINIMAL e recusa segura dos perfis ainda não implementados.
 - [ ] Perfis allowlist próprios para shell, compilação, rede e workloads reais; matriz de compatibilidade.
-- [ ] Definir API explícita para ambiente sanitizado e stdin controlado; atualmente o workload herda environ e stdin do chamador.
+- [x] Adicionar opções explícitas de ambiente (`envp`) e stdin (herdado, `/dev/null` ou descritor fornecido); herança permanece padrão por compatibilidade e os testes cobrem ambiente controlado e EOF via `/dev/null`.
+- [ ] Tornar o perfil seguro padrão explícito no ciclo de vida do Sandbox; a API de baixo nível ainda preserva herança quando não configurada.
 - [ ] Endurecer a fase pré-exec e auditar descritores temporários herdados durante a preparação.
 - [ ] Testes negativos de isolamento e acesso ao host.
 
