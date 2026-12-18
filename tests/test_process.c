@@ -9,6 +9,8 @@
 #include <string.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <signal.h>
+#include <time.h>
 #include <unistd.h>
 #include <sys/wait.h>
 #include <sys/mount.h>
@@ -20,6 +22,63 @@
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sched.h>
+
+static void test_signal_handler(int signo)
+{
+    (void)signo;
+}
+
+static long long test_monotonic_ms(void)
+{
+    struct timespec now;
+    assert(clock_gettime(CLOCK_MONOTONIC, &now) == 0);
+    return (long long)now.tv_sec * 1000LL + now.tv_nsec / 1000000LL;
+}
+
+static void test_timeout_is_not_extended_by_signals(void)
+{
+    struct sigaction action, previous;
+    const char *sleep_command[] = { "/bin/sh", "-c", "sleep 3", NULL };
+    gs_process_spec_t timed_spec = { sleep_command, NULL, 80, 0 };
+    gs_process_result_t timed_result = {0};
+    pid_t sender;
+    int status = 0;
+    long long started, elapsed;
+
+    memset(&action, 0, sizeof(action));
+    action.sa_handler = test_signal_handler;
+    sigemptyset(&action.sa_mask);
+    assert(sigaction(SIGUSR1, &action, &previous) == 0);
+
+    sender = fork();
+    assert(sender >= 0);
+    if (sender == 0) {
+        struct timespec delay = { 0, 10000000L };
+        unsigned int i;
+        pid_t target = getppid();
+        for (i = 0; i < 150; ++i) {
+            (void)kill(target, SIGUSR1);
+            (void)nanosleep(&delay, NULL);
+        }
+        _exit(0);
+    }
+
+    started = test_monotonic_ms();
+    assert(gs_process_run(&timed_spec, &timed_result) == GS_PROCESS_OK);
+    elapsed = test_monotonic_ms() - started;
+    assert(timed_result.timed_out);
+    assert(elapsed < 750);
+    gs_process_result_free(&timed_result);
+
+    {
+        pid_t waited;
+        do { waited = waitpid(sender, &status, 0); }
+        while (waited < 0 && errno == EINTR);
+        assert(waited == sender);
+    }
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    assert(sigaction(SIGUSR1, &previous, NULL) == 0);
+}
 
 static int probe_user_namespace(void)
 {
@@ -410,6 +469,8 @@ int main(int argc, char **argv)
     spec.argv = closed_pipes_sleep;
     assert(gs_process_run(&spec, &result) == GS_PROCESS_OK && result.timed_out);
     gs_process_result_free(&result);
+
+    test_timeout_is_not_extended_by_signals();
 
     /*
      * The user-namespace setup handshake shares the process deadline.
