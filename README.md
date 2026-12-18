@@ -48,6 +48,7 @@ GrifoSandbox/
 │   ├── resource.h
 │   ├── namespace.h
 │   ├── user_namespace.h
+│   ├── pid_manager.h
 │   ├── filesystem.h
 │   └── dependency.h
 ├── src/
@@ -57,6 +58,7 @@ GrifoSandbox/
 │       ├── resource.c
 │       ├── namespace.c
 │       ├── user_namespace.c
+│       ├── pid_manager.c
 │       ├── filesystem.c
 │       ├── fd_manager.c
 │       ├── security.c
@@ -69,6 +71,7 @@ GrifoSandbox/
 │   ├── test_namespace.c
 │   ├── test_user_namespace.c
 │   ├── test_user_namespace_integration.c
+│   ├── test_pid_manager.c
 │   ├── test_filesystem.c
 │   └── test_dependency.c
 └── docs/
