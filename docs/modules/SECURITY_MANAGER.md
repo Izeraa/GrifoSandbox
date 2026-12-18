@@ -28,7 +28,7 @@ Para CUSTOM, `custom_config` é obrigatório. Para os demais perfis, ele deve se
 
 Depois de resolver um perfil, passe a configuração resultante para `gs_process_run_with_security()` ou `gs_process_run_with_filesystem_security()`. As APIs anteriores permanecem compatíveis e não ativam restrições implicitamente.
 
-A política é aplicada no filho depois de namespaces/filesystem e antes da limpeza final de descritores e de `execvp`. Qualquer falha encerra o filho sem executar o comando solicitado.
+A política é aplicada depois de namespaces/filesystem e antes de `execvp`. Sem PID namespace, ela é instalada no filho do launcher. Com PID namespace, o PID 1 precisa continuar capaz de executar `fork`, `waitpid`, gerenciamento de sinais e supervisão; por isso, `gs_pid_manager_supervise_with_security()` aplica a política somente no filho de workload, depois que o supervisor conclui seu próprio fork. Qualquer falha encerra o workload sem executar o comando solicitado.
 
 ## Capabilities
 
@@ -44,8 +44,8 @@ O filtro denylist valida arquitetura (x86_64/aarch64) e retorna EPERM para sysca
 
 Este perfil é deliberadamente restritivo: não é um perfil para shell, compilador, rede ou aplicações gerais. Workloads que precisem de syscalls adicionais falharão e exigirão um perfil próprio, revisado e testado. Não amplie a lista automaticamente com base em tentativas do programa.
 
-**Limitação crítica:** o perfil denylist continua com política padrão ALLOW; o allowlist mínimo é uma opção separada e experimental, não uma barreira completa contra código hostil. Ainda faltam perfis allowlist por workload, PID namespace, política de rede, testes privilegiados e revisão por arquitetura/kernel.
+**Limitação crítica:** o perfil denylist continua com política padrão ALLOW; o allowlist mínimo é uma opção separada e experimental, não uma barreira completa contra código hostil. A integração com PID namespace e supervisor foi implementada, mas o teste combinado reportou SKIP no CI porque o runner bloqueou `unshare(CLONE_NEWPID)`. Portanto, essa combinação ainda precisa de execução positiva em host que permita PID namespaces. Também faltam perfis allowlist por workload, política de rede, testes privilegiados e revisão por arquitetura/kernel.
 
 ## Testes
 
-Os testes verificam resolução de CUSTOM/MINIMAL, recusa explícita dos perfis ainda não implementados, configuração inválida, execução de `/bin/true` sob a allowlist mínima e, em `/proc/self/status`, NoNewPrivs=1, Seccomp=2, CapEff=0 e CapAmb=0 nos perfis correspondentes. A denylist é compilada apenas com syscalls disponíveis nos headers da plataforma. Depende do suporte do kernel e não substitui testes de exploração ou auditoria independente.
+Os testes verificam resolução de CUSTOM/MINIMAL, recusa explícita dos perfis ainda não implementados, configuração inválida, execução de `/bin/true` sob a allowlist mínima e, em `/proc/self/status`, NoNewPrivs=1, Seccomp=2, CapEff=0, CapPrm=0, CapInh=0 e CapAmb=0 nos perfis correspondentes. O teste de allowlist mínima com PID namespace é condicional e foi SKIP no CI atual por bloqueio do host. A denylist é compilada apenas com syscalls disponíveis nos headers da plataforma. Depende do suporte do kernel e não substitui testes de exploração ou auditoria independente.
