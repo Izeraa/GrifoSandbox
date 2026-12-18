@@ -297,6 +297,22 @@ Banco proposto: Database/dependencies.sqlite.
 
 O SQLite armazena metadados, relações, evidências e histórico. Os arquivos reais das dependências permanecem no filesystem ou são fornecidos pelo sistema hospedeiro.
 
+### 11.0 Versionamento e ciclo de vida da conexão
+
+O catálogo usa SQLite PRAGMA user_version e schema atual na versão 4.
+
+- Um banco novo, vazio e sem tabelas próprias, percorre a criação do schema base (versão 3) e depois a migração contextual (versão 4).
+- Um banco na versão 3 precisa conter o schema base completo; recebe apenas a migração para a versão 4.
+- Um banco na versão 4 precisa conter as tabelas esperadas para essa versão e pode ser reaberto normalmente.
+- Versões 1 e 2 são recusadas explicitamente porque não há migrações históricas documentadas para seus layouts. Versões futuras também são recusadas.
+- Um banco marcado como versão 0, mas que já contém tabelas/views próprias, é recusado como parcial ou desconhecido. O módulo não o carimba como atual.
+- As migrações são executadas em uma transação IMMEDIATE. A versão só avança junto com a criação das tabelas; uma falha provoca rollback.
+- A abertura valida a presença das tabelas esperadas antes e depois da migração. Isso detecta schemas parciais, mas não substitui uma verificação completa de cada coluna e constraint.
+
+O objeto deve começar com GS_DEPENDENCY_MANAGER_INIT (ou zero-inicialização equivalente). Abrir uma conexão já aberta retorna erro sem perder a conexão existente. gs_dependency_manager_close() libera a conexão e zera o campo database.
+
+Os testes cobrem banco novo, migração 3→4, reabertura da versão 4, versões legadas/futuras não suportadas, schema parcial em versão 0, schema incompleto marcado como versão 3 ou 4, rollback de migração interrompida e tentativa de abrir duas vezes o mesmo manager.
+
 ### 11.1 Modelo lógico inicial
 
 - dependencies: identidade canônica da dependência e categoria.
