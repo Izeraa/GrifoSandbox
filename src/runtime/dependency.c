@@ -161,6 +161,62 @@ static int gs_dep_user_version(sqlite3 *db, int *version)
     return 0;
 }
 
+static int gs_dep_schema_is_empty(sqlite3 *db)
+{
+    sqlite3_stmt *stmt = NULL;
+    int rc;
+    int empty = 0;
+
+    if (sqlite3_prepare_v2(db,
+        "SELECT COUNT(*) FROM sqlite_master "
+        "WHERE type IN ('table','index','view','trigger') "
+        "AND name NOT LIKE 'sqlite_%';",
+        -1, &stmt, NULL) != SQLITE_OK) {
+        return -1;
+    }
+    rc = sqlite3_step(stmt);
+    if (rc == SQLITE_ROW) {
+        empty = sqlite3_column_int(stmt, 0) == 0;
+    }
+    sqlite3_finalize(stmt);
+    return rc == SQLITE_ROW ? empty : -1;
+}
+
+static int gs_dep_validate_schema_tables(sqlite3 *db, int version)
+{
+    static const char *base_tables_sql =
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ("
+        "'dependencies','dependency_versions','dependency_sources',"
+        "'dependency_requirements','dependency_evidence','dependency_checks',"
+        "'dependency_check_items','dependency_providers','dependency_resolutions',"
+        "'dependency_graphs','dependency_graph_nodes','dependency_graph_edges',"
+        "'dependency_graph_search_paths');";
+    static const char *current_tables_sql =
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ("
+        "'dependencies','dependency_versions','dependency_sources',"
+        "'dependency_requirements','dependency_evidence','dependency_checks',"
+        "'dependency_check_items','dependency_providers','dependency_resolutions',"
+        "'dependency_graphs','dependency_graph_nodes','dependency_graph_edges',"
+        "'dependency_graph_search_paths','dependency_graph_resolution_contexts',"
+        "'dependency_graph_edge_contexts');";
+    sqlite3_stmt *stmt = NULL;
+    const char *sql = version >= 4 ? current_tables_sql : base_tables_sql;
+    int expected = version >= 4 ? 15 : 13;
+    int rc;
+
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
+        return -1;
+    }
+    rc = sqlite3_step(stmt);
+    if (rc == SQLITE_ROW) {
+        rc = sqlite3_column_int(stmt, 0) == expected ? 0 : -1;
+    } else {
+        rc = -1;
+    }
+    sqlite3_finalize(stmt);
+    return rc;
+}
+
 static int gs_dep_migrate(sqlite3 *db)
 {
     int version = 0;
@@ -175,6 +231,15 @@ static int gs_dep_migrate(sqlite3 *db)
      * Refuse to guess their layout or silently stamp them as current.
      */
     if (version == 1 || version == 2) {
+        return -1;
+    }
+    if (version == 0) {
+        /* A version-zero database must be genuinely empty, not a partial or
+         * unrelated schema that would be silently stamped as current. */
+        if (gs_dep_schema_is_empty(db) != 1) {
+            return -1;
+        }
+    } else if (gs_dep_validate_schema_tables(db, version) != 0) {
         return -1;
     }
 
@@ -198,7 +263,8 @@ static int gs_dep_migrate(sqlite3 *db)
         }
     }
 
-    if (gs_dep_exec_sql(db, "COMMIT;") != 0) {
+    if (gs_dep_validate_schema_tables(db, 4) != 0 ||
+        gs_dep_exec_sql(db, "COMMIT;") != 0) {
         goto rollback;
     }
     rc = 0;
