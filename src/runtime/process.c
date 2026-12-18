@@ -57,7 +57,7 @@ static int valid_spec(const gs_process_spec_t *spec)
 {
     size_t i;
     if (spec == NULL || spec->argv == NULL ||
-        spec->argv[0] == NULL || spec->argv[0][0] == '\\0')
+        spec->argv[0] == NULL || spec->argv[0][0] == '\0')
         return 0;
     if (spec->stdin_mode != GS_PROCESS_STDIN_INHERIT &&
         spec->stdin_mode != GS_PROCESS_STDIN_DEV_NULL &&
