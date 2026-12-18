@@ -330,6 +330,16 @@ int main(int argc, char **argv)
                                             &allowlist, &result) == GS_PROCESS_OK);
         assert(result.exit_code == 0);
         gs_process_result_free(&result);
+
+        /* The PID-namespace supervisor must remain outside the workload allowlist. */
+        assert(gs_process_run_with_security(&spec, NULL, &pid_ns, NULL,
+                                            &allowlist, &result) == GS_PROCESS_OK);
+        if (result.exit_code == 125) {
+            puts("test_process: SKIP minimal seccomp with PID namespace (host denied namespace)");
+        } else {
+            assert(result.exit_code == 0);
+        }
+        gs_process_result_free(&result);
     }
 
     /* Security controls are independently observable through procfs. */
