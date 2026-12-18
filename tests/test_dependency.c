@@ -73,6 +73,7 @@ static void test_dependency_migrations(void)
     assert(unlink(path) == 0);
 
     /* Unknown legacy layouts and databases from a newer version are rejected. */
+    strcpy(path, "/tmp/grifo-migration-test-XXXXXX");
     fd = mkstemp(path);
     assert(fd >= 0);
     close(fd);
@@ -84,6 +85,7 @@ static void test_dependency_migrations(void)
     assert(manager.database == NULL);
     assert(unlink(path) == 0);
 
+    strcpy(path, "/tmp/grifo-migration-test-XXXXXX");
     fd = mkstemp(path);
     assert(fd >= 0);
     close(fd);
