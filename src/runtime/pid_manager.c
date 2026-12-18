@@ -218,6 +218,7 @@ static gs_pid_status_t gs_pid_manager_supervise_internal(
 #else
     (void)argv;
     (void)config;
+    (void)security;
     (void)result;
     return GS_PID_ERROR_SYSTEM;
 #endif
