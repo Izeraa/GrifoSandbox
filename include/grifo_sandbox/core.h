@@ -30,7 +30,14 @@ typedef struct gs_runtime {
     gs_runtime_state_t state;
 } gs_runtime_t;
 
-/* Initialize a runtime instance. A stopped instance may be initialized again. */
+/* Use this initializer before passing a runtime to gs_runtime_init(). */
+#define GS_RUNTIME_INITIALIZER { GS_RUNTIME_UNINITIALIZED }
+
+/*
+ * Initialize a runtime instance previously initialized with
+ * GS_RUNTIME_INITIALIZER or stopped with gs_runtime_shutdown().
+ * A stopped instance may be initialized again.
+ */
 gs_status_t gs_runtime_init(gs_runtime_t *runtime);
 
 /* Stop an initialized runtime instance. */
