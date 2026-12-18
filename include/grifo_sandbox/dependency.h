@@ -40,7 +40,10 @@ typedef struct gs_dependency_scan_result {
     size_t interpreter_count;
 } gs_dependency_scan_result_t;
 
-/* Open or create the dependency catalog. The parent directory must exist. */
+/*
+ * Open or create the dependency catalog. The parent directory must exist.
+ * The manager must be zero-initialized and must not already be open.
+ */
 int gs_dependency_manager_open(gs_dependency_manager_t *manager,
                                const char *database_path);
 
