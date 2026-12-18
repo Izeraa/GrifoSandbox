@@ -14,6 +14,7 @@
 - [x] Captura separada de stdout e stderr.
 - [x] Retorno de código de saída e sinal.
 - [x] Timeout opcional e limite de captura por fluxo.
+- [x] Aplicar o deadline ao handshake de user namespace e recalcular o tempo após EINTR, com testes de timeout e sinais repetidos.
 - [x] Grupo de processos próprio e encerramento no timeout.
 - [x] Fechamento de descritores herdados do host antes de exec (FD Manager inicial).
 - [x] CI Ubuntu com C11 estrito e suíte automatizada.
@@ -25,9 +26,10 @@
 - [x] Teste de integração com preflight e SKIP explícito quando o host negar user namespaces.
 - [x] Caminho de sucesso de criação, mapeamento e exec confirmado no CI Ubuntu.
 - [ ] Ampliar matriz de distribuições, kernels e políticas.
-- [x] Núcleo inicial do PID Manager: supervisor/subreaper, encaminhamento de sinais e recolhimento de filhos (ainda sem PID namespace).
+- [x] Núcleo inicial do PID Manager: supervisor/subreaper, encaminhamento de sinais e recolhimento de filhos.
 - [x] Criar PID namespace e integrar o PID 1 ao Process Manager (ver [Process Hive](../modules/PROCESS_HIVE.md)).
-- [ ] Montar `/proc` dentro do PID/mount namespace e testar isolamento entre colmeias.
+- [x] Implementar montagem opcional de `/proc` dentro do PID/mount namespace e testes condicionais de isolamento entre colmeias.
+- [ ] Executar positivamente os testes de PID namespace, procfs e isolamento entre colmeias em host que permita `CLONE_NEWPID`; o CI atual reporta SKIP.
 - [x] Contrato C11 e validação lexical do Filesystem Manager.
 - [x] Abertura do rootfs por descritores sem seguir symlinks no caminho.
 - [ ] Resolver origens e destinos de mounts por descritores.
@@ -38,10 +40,13 @@
 - [ ] Limites de CPU/memória testados em cgroup v2 delegado.
 - [x] Primeira redução de capabilities, no_new_privs e seccomp denylist opt-in.
 - [x] Ampliar denylist seccomp para APIs modernas de montagem, io_uring, userfaultfd, perf e acesso a processos.
-- [x] Verificar CapAmb=0 no teste de remoção de capabilities.
+- [x] Verificar CapEff=0, CapPrm=0, CapInh=0 e CapAmb=0 no teste de remoção de capabilities; a bounding set só é removida quando há CAP_SETPCAP.
 - [x] Perfil seccomp allowlist mínimo experimental (ELF dinâmico básico) com política default-deny e teste de /bin/true.
+- [x] Aplicar a política no filho do workload depois do fork interno do PID supervisor, sem filtrar as syscalls necessárias ao init/reaper.
+- [x] Testar a fronteira de segurança do PID supervisor com allowlist fora de PID namespace; teste combinado com PID namespace permanece SKIP no CI atual.
 - [x] Profile Manager inicial: resolução de CUSTOM/MINIMAL e recusa segura dos perfis ainda não implementados.
 - [ ] Perfis allowlist próprios para shell, compilação, rede e workloads reais; matriz de compatibilidade.
+- [ ] Definir API explícita para ambiente sanitizado e stdin controlado; atualmente o workload herda environ e stdin do chamador.
 - [ ] Endurecer a fase pré-exec e auditar descritores temporários herdados durante a preparação.
 - [ ] Testes negativos de isolamento e acesso ao host.
 
@@ -84,7 +89,7 @@
 
 ## Etapa 8 — Dependency Manager
 
-**Progresso parcial:** API C11 inicial, catálogo SQLite, scanner ELF64 x86_64, sondagem de presença, resolução direta inicial de SONAMEs e árvore transitiva inicial persistida foram adicionados. O schema atual usa `user_version=2`; ainda não há política completa de migração para futuras versões. A compilação C11 estrita e a suíte completa passaram no GitHub Actions Ubuntu (run 49841204300). Permanecem abertas as capacidades não implementadas; o scanner atual retorna UNKNOWN e não libera execução.
+**Progresso parcial:** API C11 inicial, catálogo SQLite, scanner ELF64 x86_64, sondagem de presença, resolução direta inicial de SONAMEs e árvore transitiva inicial persistida foram adicionados. O schema atual usa `user_version=4`; banco novo percorre a criação base e a migração contextual, bancos v3 migram para v4 e bancos v4 são validados na abertura. Versões 1/2, versões futuras e schemas parciais/inconsistentes são recusados. Migrações usam transação e rollback. A abertura exige `GS_DEPENDENCY_MANAGER_INIT` e rejeita uma segunda abertura na mesma conexão. A compilação C11 estrita e a suíte completa passaram no GitHub Actions Ubuntu. Permanecem abertas as capacidades não implementadas; o scanner atual retorna UNKNOWN e não libera execução.
 - [x] Definir modelo híbrido de declaração e descoberta.
 - [x] Definir categorias INTERNAL, HOST e OPTIONAL e escopos de requisitos.
 - [x] Definir estados de evidência e resultados READY, MISSING, INCOMPATIBLE, NEEDS_ACTION e UNKNOWN.
@@ -92,8 +97,8 @@
 - [x] Definir arquitetura de provedores e autorização explícita para alterações no host.
 - [x] Documentar contrato de integração com Core, Distribution Manager, Filesystem Manager e Process Manager.
 - [x] Documentar modelo lógico inicial do catálogo SQLite.
-- [ ] Implementar schema SQLite, chaves estrangeiras e migrações.
-- [ ] Implementar estruturas C11 de requisitos, evidências e relatórios.
+- [x] Implementar schema SQLite inicial, chaves estrangeiras e migrações versionadas com rollback; a validação estrutural atual confere as tabelas esperadas, mas não substitui auditoria de todas as colunas/constraints.
+- [x] Implementar estruturas C11 iniciais de requisitos, evidências e relatórios.
 - [x] Implementar ingestão inicial de declarações e catálogo transacional.
 - [x] Implementar scanner ELF64 x86_64 inicial sem executar o artefato analisado.
 - [x] Implementar sondagem conservadora de presença de requisitos HOST em caminhos absolutos e diretórios x86_64 convencionais (sem validação de ABI).
@@ -119,6 +124,6 @@
 
 ## Critério de conclusão
 
-Uma etapa só poderá ser marcada como concluída quando houver implementação, testes apropriados e evidências documentadas. O user namespace passou no CI Ubuntu, mas ainda requer validação no ambiente-alvo e em mais kernels/políticas. A integração positiva com cgroup v2 delegado também permanece pendente. Abertura de um diretório por descritor não equivale a isolamento de filesystem.
+Uma etapa só poderá ser marcada como concluída quando houver implementação, testes apropriados e evidências documentadas. Compilar não basta; PASS, FAIL e SKIP seguem [os critérios de qualidade](../architecture/QUALITY_GATES.md), e SKIP nunca equivale a PASS. O user namespace passou no CI Ubuntu, mas ainda requer validação no ambiente-alvo e em mais kernels/políticas. A integração positiva com cgroup v2 delegado também permanece pendente. Abertura de um diretório por descritor não equivale a isolamento de filesystem.
 
 Consulte [Filesystem Manager](../modules/FILESYSTEM_MANAGER.md) para o estado real da preparação do rootfs e [Distribution Manager](../modules/DISTRIBUTION_MANAGER.md) para a proposta de ambientes restauráveis e [Dependency Manager](../modules/DEPENDENCY_MANAGER.md) para o contrato de verificação e resolução de dependências.
