@@ -27,6 +27,22 @@ A API deverá permitir, conforme os recursos implementados:
 
 O cliente não deve precisar de um terminal interativo. Um terminal poderá ser um cliente opcional da API, não o núcleo do produto.
 
+## 3.1 Interfaces de acesso obrigatórias desde a fundação
+
+O Sandbox deverá oferecer três formas de acesso ao mesmo núcleo e ao mesmo contrato público:
+
+- **CLI/terminal:** comandos para consultar ambientes, preparar e restaurar distribuições, executar programas e inspecionar resultados.
+- **Scripts `.sh`:** interface estável e automatizável para shell, CI e integração com outros programas. Os scripts devem chamar o CLI/API oficial, sem duplicar regras de negócio.
+- **Executável nativo (`.bin`):** o mesmo ponto de entrada compilado como binário nativo. Não é uma segunda implementação nem um formato de ambiente; é outra forma de distribuir o CLI.
+
+As três interfaces devem compartilhar parsing/validação de argumentos, códigos de saída, mensagens e contratos de operação. A API C11/runtime permanece a fonte de comportamento. O CLI e os scripts não podem contornar os controles de isolamento, autorização ou validação.
+
+O contrato deve ser utilizável tanto por pessoas quanto por automação: saída legível para humanos e um modo estável de saída estruturada (por exemplo JSON) para scripts e clientes. Comandos que alterem ambientes ou executem workloads devem retornar códigos de saída previsíveis e propagar erros sem mascará-los.
+
+O nome, a sintaxe final dos comandos e o formato de empacotamento do binário ainda serão definidos. O `.sh` não deve depender de caminhos absolutos específicos da máquina; deve localizar a instalação de forma previsível e permitir configuração explícita.
+
+**Estado:** requisito arquitetural obrigatório; CLI, scripts e binário ainda não implementados.
+
 ## 4. Isolamento Linux
 
 Avaliar e implementar de forma explícita os mecanismos adequados, incluindo namespaces, cgroups, montagem de filesystem, controle de capacidades e seccomp.
