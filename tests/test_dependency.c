@@ -10,6 +10,108 @@ int grifo_dependency_fixture_value(void);
 #include <stdlib.h>
 #include <unistd.h>
 
+
+static int test_user_version(sqlite3 *db)
+{
+    sqlite3_stmt *stmt = NULL;
+    int version = -1;
+    assert(sqlite3_prepare_v2(db, "PRAGMA user_version;", -1, &stmt, NULL) == SQLITE_OK);
+    assert(sqlite3_step(stmt) == SQLITE_ROW);
+    version = sqlite3_column_int(stmt, 0);
+    sqlite3_finalize(stmt);
+    return version;
+}
+
+static void test_dependency_migrations(void)
+{
+    char path[] = "/tmp/grifo-migration-test-XXXXXX";
+    int fd;
+    sqlite3 *db = NULL;
+    gs_dependency_manager_t manager = {0};
+
+    /* A new database advances through the baseline and context migrations. */
+    fd = mkstemp(path);
+    assert(fd >= 0);
+    close(fd);
+    assert(gs_dependency_manager_open(&manager, path) == 0);
+    assert(test_user_version((sqlite3 *)manager.database) == 4);
+    gs_dependency_manager_close(&manager);
+    assert(unlink(path) == 0);
+
+    /* Version 3 receives only the version 4 context migration. */
+    fd = mkstemp(path);
+    assert(fd >= 0);
+    close(fd);
+    assert(sqlite3_open(path, &db) == SQLITE_OK);
+    assert(sqlite3_exec(db, "PRAGMA user_version=3;", NULL, NULL, NULL) == SQLITE_OK);
+    sqlite3_close(db);
+    db = NULL;
+    assert(gs_dependency_manager_open(&manager, path) == 0);
+    assert(test_user_version((sqlite3 *)manager.database) == 4);
+    gs_dependency_manager_close(&manager);
+    assert(unlink(path) == 0);
+
+    /* Current databases remain open without changing their version. */
+    fd = mkstemp(path);
+    assert(fd >= 0);
+    close(fd);
+    assert(sqlite3_open(path, &db) == SQLITE_OK);
+    assert(sqlite3_exec(db, "PRAGMA user_version=4;", NULL, NULL, NULL) == SQLITE_OK);
+    sqlite3_close(db);
+    db = NULL;
+    assert(gs_dependency_manager_open(&manager, path) == 0);
+    assert(test_user_version((sqlite3 *)manager.database) == 4);
+    gs_dependency_manager_close(&manager);
+    assert(unlink(path) == 0);
+
+    /* Unknown legacy layouts and databases from a newer version are rejected. */
+    fd = mkstemp(path);
+    assert(fd >= 0);
+    close(fd);
+    assert(sqlite3_open(path, &db) == SQLITE_OK);
+    assert(sqlite3_exec(db, "PRAGMA user_version=2;", NULL, NULL, NULL) == SQLITE_OK);
+    sqlite3_close(db);
+    db = NULL;
+    assert(gs_dependency_manager_open(&manager, path) != 0);
+    assert(manager.database == NULL);
+    assert(unlink(path) == 0);
+
+    fd = mkstemp(path);
+    assert(fd >= 0);
+    close(fd);
+    assert(sqlite3_open(path, &db) == SQLITE_OK);
+    assert(sqlite3_exec(db, "PRAGMA user_version=5;", NULL, NULL, NULL) == SQLITE_OK);
+    sqlite3_close(db);
+    db = NULL;
+    assert(gs_dependency_manager_open(&manager, path) != 0);
+    assert(manager.database == NULL);
+    assert(unlink(path) == 0);
+
+    /* A failed version-3 migration must roll back its version update. */
+    fd = mkstemp(path);
+    assert(fd >= 0);
+    close(fd);
+    assert(sqlite3_open(path, &db) == SQLITE_OK);
+    assert(sqlite3_exec(db,
+        "PRAGMA user_version=3;"
+        "CREATE TABLE dependency_graph_resolution_contexts(id INTEGER PRIMARY KEY);",
+        NULL, NULL, NULL) == SQLITE_OK);
+    sqlite3_close(db);
+    db = NULL;
+    assert(gs_dependency_manager_open(&manager, path) != 0);
+    assert(manager.database == NULL);
+    assert(sqlite3_open(path, &db) == SQLITE_OK);
+    assert(test_user_version(db) == 3);
+    assert(sqlite3_exec(db, "DROP TABLE dependency_graph_resolution_contexts;",
+                        NULL, NULL, NULL) == SQLITE_OK);
+    sqlite3_close(db);
+    db = NULL;
+    assert(gs_dependency_manager_open(&manager, path) == 0);
+    assert(test_user_version((sqlite3 *)manager.database) == 4);
+    gs_dependency_manager_close(&manager);
+    assert(unlink(path) == 0);
+}
+
 int main(int argc, char **argv)
 {
     char database_path[] = "/tmp/grifo-dependency-test-XXXXXX";
@@ -19,6 +121,7 @@ int main(int argc, char **argv)
     int64_t evidence_count = 0;
 
     assert(argc == 1);
+    test_dependency_migrations();
     assert(grifo_dependency_fixture_value() == 42);
     temporary_fd = mkstemp(database_path);
     assert(temporary_fd >= 0);
