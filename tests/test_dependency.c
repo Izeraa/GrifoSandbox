@@ -72,6 +72,26 @@ static void test_dependency_migrations(void)
     gs_dependency_manager_close(&manager);
     assert(unlink(path) == 0);
 
+    /* A database stamped as current is rejected if required tables are absent. */
+    strcpy(path, "/tmp/grifo-migration-test-XXXXXX");
+    fd = mkstemp(path);
+    assert(fd >= 0);
+    close(fd);
+    assert(gs_dependency_manager_open(&manager, path) == 0);
+    gs_dependency_manager_close(&manager);
+    assert(sqlite3_open(path, &db) == SQLITE_OK);
+    assert(sqlite3_exec(db, "DROP TABLE dependency_graph_search_paths;",
+                        NULL, NULL, NULL) == SQLITE_OK);
+    sqlite3_close(db);
+    db = NULL;
+    assert(gs_dependency_manager_open(&manager, path) != 0);
+    assert(manager.database == NULL);
+    assert(sqlite3_open(path, &db) == SQLITE_OK);
+    assert(test_user_version(db) == 4);
+    sqlite3_close(db);
+    db = NULL;
+    assert(unlink(path) == 0);
+
     /* A version-zero database with an unrelated/partial schema is rejected. */
     strcpy(path, "/tmp/grifo-migration-test-XXXXXX");
     fd = mkstemp(path);
