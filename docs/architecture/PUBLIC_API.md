@@ -227,3 +227,7 @@ Este documento não certifica o isolamento existente. O runtime ainda não possu
 3. Escolher o primeiro transporte local somente após comparar segurança, streaming e integração entre linguagens.
 4. Implementar identidade/autorização e testes de contrato antes de conectar o Grifo Agent.
 5. Criar cliente de referência do Grifo Agent; depois avaliar OpenHat e integração indireta VulkanFox.
+
+## 15. Modelo canônico de dados
+
+O modelo lógico inicial de identidades, permissões, ambientes, requests de execução, resultados, capacidades e evidências está descrito em [DATA_MODEL.md](DATA_MODEL.md). Esse documento é independente de linguagem e não define ainda JSON Schema, protocolo serializado ou ABI C11. Os critérios de revisão e congelamento do schema permanecem pendentes.
