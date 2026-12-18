@@ -24,12 +24,13 @@ static int test_user_version(sqlite3 *db)
 
 static void test_dependency_migrations(void)
 {
-    char path[] = "/tmp/grifo-migration-test-XXXXXX";
+    char path[64];
     int fd;
     sqlite3 *db = NULL;
     gs_dependency_manager_t manager = {0};
 
     /* A new database advances through the baseline and context migrations. */
+    strcpy(path, "/tmp/grifo-migration-test-XXXXXX");
     fd = mkstemp(path);
     assert(fd >= 0);
     close(fd);
@@ -52,13 +53,13 @@ static void test_dependency_migrations(void)
     assert(unlink(path) == 0);
 
     /* Current databases remain open without changing their version. */
+    strcpy(path, "/tmp/grifo-migration-test-XXXXXX");
     fd = mkstemp(path);
     assert(fd >= 0);
     close(fd);
-    assert(sqlite3_open(path, &db) == SQLITE_OK);
-    assert(sqlite3_exec(db, "PRAGMA user_version=4;", NULL, NULL, NULL) == SQLITE_OK);
-    sqlite3_close(db);
-    db = NULL;
+    assert(gs_dependency_manager_open(&manager, path) == 0);
+    assert(test_user_version((sqlite3 *)manager.database) == 4);
+    gs_dependency_manager_close(&manager);
     assert(gs_dependency_manager_open(&manager, path) == 0);
     assert(test_user_version((sqlite3 *)manager.database) == 4);
     gs_dependency_manager_close(&manager);
