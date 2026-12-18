@@ -76,6 +76,49 @@ static int remaining_timeout(const gs_process_spec_t *spec, long long deadline)
     return remaining > 2147483647LL ? 2147483647 : (int)remaining;
 }
 
+static int receive_byte_with_deadline(int fd, char *value,
+                                       const gs_process_spec_t *spec,
+                                       long long deadline)
+{
+    struct pollfd descriptor;
+
+    descriptor.fd = fd;
+    descriptor.events = POLLIN | POLLHUP;
+    descriptor.revents = 0;
+
+    for (;;) {
+        int timeout = remaining_timeout(spec, deadline);
+        int ready;
+        ssize_t amount;
+
+        if (timeout == 0) {
+            return 0;
+        }
+
+        do {
+            ready = poll(&descriptor, 1, timeout);
+        } while (ready < 0 && errno == EINTR);
+
+        if (ready == 0) {
+            return 0;
+        }
+        if (ready < 0) {
+            return -1;
+        }
+
+        amount = recv(fd, value, 1, MSG_DONTWAIT);
+        if (amount == 1) {
+            return 1;
+        }
+        if (amount == 0) {
+            return -1;
+        }
+        if (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK) {
+            return -1;
+        }
+    }
+}
+
 static void kill_process_group(pid_t pid, gs_resource_group_t *group)
 {
     /* cgroup.kill also catches descendants that escaped with setsid().
@@ -302,29 +345,48 @@ static gs_process_status_t process_run_internal(
         char ready;
         char release = 'G';
         ssize_t amount;
-        do {
-            amount = recv(user_pipe[0], &ready, 1, 0);
-        } while (amount < 0 && errno == EINTR);
-        if (amount != 1 || ready != 'U' ||
-            gs_user_namespace_map_process(pid, user_namespace) !=
-                GS_USER_NAMESPACE_OK) {
+        int handshake = receive_byte_with_deadline(user_pipe[0], &ready,
+                                                   spec, deadline);
+
+        if (handshake == 0) {
+            timed_out = 1;
+            kill_process_group(pid, group);
+            close_fd(&user_pipe[0]);
+        } else if (handshake != 1 || ready != 'U') {
             kill_process_group(pid, group);
             close_fd(&user_pipe[0]);
             close_fd(&out_pipe[0]); close_fd(&out_pipe[1]);
             close_fd(&err_pipe[0]); close_fd(&err_pipe[1]);
             reap_child(pid);
             return GS_PROCESS_ERROR_SYSTEM;
-        }
-        do {
-            amount = send(user_pipe[0], &release, 1, MSG_NOSIGNAL);
-        } while (amount < 0 && errno == EINTR);
-        close_fd(&user_pipe[0]);
-        if (amount != 1) {
+        } else if (remaining_timeout(spec, deadline) == 0) {
+            timed_out = 1;
             kill_process_group(pid, group);
+            close_fd(&user_pipe[0]);
+        } else if (gs_user_namespace_map_process(pid, user_namespace) !=
+                   GS_USER_NAMESPACE_OK) {
+            kill_process_group(pid, group);
+            close_fd(&user_pipe[0]);
             close_fd(&out_pipe[0]); close_fd(&out_pipe[1]);
             close_fd(&err_pipe[0]); close_fd(&err_pipe[1]);
             reap_child(pid);
             return GS_PROCESS_ERROR_SYSTEM;
+        } else if (remaining_timeout(spec, deadline) == 0) {
+            timed_out = 1;
+            kill_process_group(pid, group);
+            close_fd(&user_pipe[0]);
+        } else {
+            do {
+                amount = send(user_pipe[0], &release, 1, MSG_NOSIGNAL);
+            } while (amount < 0 && errno == EINTR);
+            close_fd(&user_pipe[0]);
+            if (amount != 1) {
+                kill_process_group(pid, group);
+                close_fd(&out_pipe[0]); close_fd(&out_pipe[1]);
+                close_fd(&err_pipe[0]); close_fd(&err_pipe[1]);
+                reap_child(pid);
+                return GS_PROCESS_ERROR_SYSTEM;
+            }
         }
     }
 
