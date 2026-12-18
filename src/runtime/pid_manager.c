@@ -47,9 +47,10 @@ static int gs_pid_valid_argv(const char *const argv[])
     return argv != NULL && argv[0] != NULL && argv[0][0] != '\0';
 }
 
-gs_pid_status_t gs_pid_manager_supervise(
+static gs_pid_status_t gs_pid_manager_supervise_internal(
     const char *const argv[],
     const gs_pid_config_t *config,
+    const gs_security_config_t *security,
     gs_pid_result_t *result)
 {
 #ifdef __linux__
@@ -60,7 +61,9 @@ gs_pid_status_t gs_pid_manager_supervise(
     unsigned int grace;
     long long shutdown_deadline = 0;
 
-    if (!gs_pid_valid_argv(argv) || config == NULL || result == NULL)
+    if (!gs_pid_valid_argv(argv) || config == NULL || result == NULL ||
+        (security != NULL &&
+         gs_security_config_validate(security) != GS_SECURITY_OK))
         return GS_PID_ERROR_INVALID_ARGUMENT;
 
     memset(result, 0, sizeof(*result));
@@ -113,6 +116,8 @@ gs_pid_status_t gs_pid_manager_supervise(
         (void)sigaction(SIGINT, &defaults, NULL);
         (void)sigaction(SIGHUP, &defaults, NULL);
         (void)sigaction(SIGQUIT, &defaults, NULL);
+        if (security != NULL && gs_security_apply(security) != GS_SECURITY_OK)
+            _exit(126);
         execvp(argv[0], (char *const *)argv);
         _exit(errno == ENOENT ? 127 : 126);
     }
@@ -216,6 +221,23 @@ gs_pid_status_t gs_pid_manager_supervise(
     (void)result;
     return GS_PID_ERROR_SYSTEM;
 #endif
+}
+
+gs_pid_status_t gs_pid_manager_supervise(
+    const char *const argv[],
+    const gs_pid_config_t *config,
+    gs_pid_result_t *result)
+{
+    return gs_pid_manager_supervise_internal(argv, config, NULL, result);
+}
+
+gs_pid_status_t gs_pid_manager_supervise_with_security(
+    const char *const argv[],
+    const gs_pid_config_t *config,
+    const gs_security_config_t *security,
+    gs_pid_result_t *result)
+{
+    return gs_pid_manager_supervise_internal(argv, config, security, result);
 }
 
 const char *gs_pid_status_string(gs_pid_status_t status)
