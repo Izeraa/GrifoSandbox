@@ -420,10 +420,10 @@ int gs_dependency_manager_open(gs_dependency_manager_t *manager,
 {
     sqlite3 *db = NULL;
 
-    if (manager == NULL || database_path == NULL || database_path[0] == '\0') {
+    if (manager == NULL || database_path == NULL || database_path[0] == '\0' ||
+        manager->database != NULL) {
         return -1;
     }
-    manager->database = NULL;
     if (sqlite3_open_v2(database_path, &db,
                         SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE |
                         SQLITE_OPEN_FULLMUTEX, NULL) != SQLITE_OK) {
