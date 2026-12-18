@@ -8,6 +8,7 @@
 int grifo_dependency_fixture_value(void);
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 
@@ -39,12 +40,18 @@ static void test_dependency_migrations(void)
     gs_dependency_manager_close(&manager);
     assert(unlink(path) == 0);
 
-    /* Version 3 receives only the version 4 context migration. */
+    /* Version 3 receives only the context migration on a valid base schema. */
+    strcpy(path, "/tmp/grifo-migration-test-XXXXXX");
     fd = mkstemp(path);
     assert(fd >= 0);
     close(fd);
+    assert(gs_dependency_manager_open(&manager, path) == 0);
+    gs_dependency_manager_close(&manager);
     assert(sqlite3_open(path, &db) == SQLITE_OK);
-    assert(sqlite3_exec(db, "PRAGMA user_version=3;", NULL, NULL, NULL) == SQLITE_OK);
+    assert(sqlite3_exec(db,
+        "DROP TABLE dependency_graph_edge_contexts;"
+        "DROP TABLE dependency_graph_resolution_contexts;"
+        "PRAGMA user_version=3;", NULL, NULL, NULL) == SQLITE_OK);
     sqlite3_close(db);
     db = NULL;
     assert(gs_dependency_manager_open(&manager, path) == 0);
@@ -89,13 +96,18 @@ static void test_dependency_migrations(void)
     assert(unlink(path) == 0);
 
     /* A failed version-3 migration must roll back its version update. */
+    strcpy(path, "/tmp/grifo-migration-test-XXXXXX");
     fd = mkstemp(path);
     assert(fd >= 0);
     close(fd);
+    assert(gs_dependency_manager_open(&manager, path) == 0);
+    gs_dependency_manager_close(&manager);
     assert(sqlite3_open(path, &db) == SQLITE_OK);
     assert(sqlite3_exec(db,
-        "PRAGMA user_version=3;"
-        "CREATE TABLE dependency_graph_resolution_contexts(id INTEGER PRIMARY KEY);",
+        "DROP TABLE dependency_graph_edge_contexts;"
+        "DROP TABLE dependency_graph_resolution_contexts;"
+        "CREATE TABLE dependency_graph_resolution_contexts(id INTEGER PRIMARY KEY);"
+        "PRAGMA user_version=3;",
         NULL, NULL, NULL) == SQLITE_OK);
     sqlite3_close(db);
     db = NULL;
@@ -111,6 +123,7 @@ static void test_dependency_migrations(void)
     assert(test_user_version((sqlite3 *)manager.database) == 4);
     gs_dependency_manager_close(&manager);
     assert(unlink(path) == 0);
+
 }
 
 int main(int argc, char **argv)
