@@ -34,7 +34,7 @@ static int user_namespaces_available(void)
 int main(void)
 {
     const char *argv[] = { "/usr/bin/id", "-u", NULL };
-    gs_process_spec_t spec = { argv, NULL, 5000, 1024 };
+    gs_process_spec_t spec = { argv, NULL, 5000, 1024, NULL, GS_PROCESS_STDIN_INHERIT, -1 };
     gs_process_result_t result = {0};
     gs_namespace_config_t namespaces = GS_NAMESPACE_CONFIG_INIT;
     gs_user_namespace_config_t user_namespace = {
