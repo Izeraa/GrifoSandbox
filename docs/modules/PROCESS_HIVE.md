@@ -95,7 +95,7 @@ A implementação precisa preservar os handshakes já existentes para cgroups e 
 6. O launcher solicita um novo PID namespace com `GS_NAMESPACE_PID`. Como `unshare(CLONE_NEWPID)` só afeta filhos futuros, o Process Manager cria o próximo filho, que será o PID 1 nesse namespace.
 7. O launcher ancestral aguarda o init e traduz seu status de saída para o processo monitorado pelo Process Manager.
 8. O processo init interno já recebe o rootfs preparado pelo launcher; futuramente, a montagem de `/proc` deverá ocorrer dentro do PID e mount namespace corretos.
-9. O init aplica a política de supervisão e inicia o workload como filho.
+9. O init mantém as syscalls necessárias à supervisão; o PID Manager faz fork do workload e aplica a política de capabilities/seccomp somente no filho, antes do exec.
 10. O init recolhe filhos e comunica ao launcher externo o resultado final.
 
 Esta ordem é um desenho inicial, não uma especificação de implementação fechada. Em especial, a posição exata de `pivot_root`, montagem de `/proc`, configuração de user namespace e instalação de seccomp precisa ser validada com testes de integração. O código não deve liberar o workload antes de todos os handshakes e preparações obrigatórias terminarem.
@@ -140,7 +140,7 @@ A montagem depende de mount namespace, permissões e preparação do rootfs. O c
 - [x] Integrar módulo e teste unitário ao Makefile.
 - [ ] Definir protocolo launcher ↔ init e distinguir PIDs host/internos.
 - [ ] Testar múltiplos filhos, órfãos, zumbis e saída inesperada do init.
-- [ ] Integrar o supervisor ao Process Manager.
+- [x] Integrar o supervisor ao Process Manager.
 
 ### Fase B — PID namespace
 - [x] Preparar PID namespace e criar o primeiro filho como PID 1.
