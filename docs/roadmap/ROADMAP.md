@@ -125,6 +125,7 @@
 ## Etapa 9 — Integração com o ecossistema
 
 - [x] Documentar a proposta inicial do contrato público independente de linguagem em [PUBLIC_API.md](../architecture/PUBLIC_API.md); schema canônico, bindings, autenticação/autorização e transporte concreto ainda pendentes.
+- [x] Documentar o modelo lógico inicial de identidades, permissões, ambientes, execuções, resultados, capacidades e evidências em [DATA_MODEL.md](../architecture/DATA_MODEL.md); schema serializado e ABI ainda pendentes.
 - [ ] Criar um cliente/adaptador de referência para o Grifo Agent, sem acoplar o runtime à lógica do agente.
 - [ ] Documentar requisitos e limites para futura integração direta com OpenHat, incluindo a diferença entre Linux x86_64 inicial e plataformas móveis/ARM64.
 - [ ] Definir o fluxo de integração indireta do VulkanFox para uso de compiladores, ferramentas e execução de workloads, sem misturar responsabilidades gráficas.
