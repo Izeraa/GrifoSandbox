@@ -125,7 +125,7 @@ static const char *gs_dep_schema =
     " node_id INTEGER NOT NULL REFERENCES dependency_graph_nodes(id),"
     " tag TEXT NOT NULL, raw_path TEXT NOT NULL, expanded_path TEXT, state TEXT NOT NULL);"
     "CREATE INDEX IF NOT EXISTS idx_dep_graph_search_paths_node ON dependency_graph_search_paths(graph_id,node_id);"
-    "PRAGMA user_version=3;";
+    ";
 
 static const char *gs_dep_context_schema =
     "CREATE TABLE IF NOT EXISTS dependency_graph_resolution_contexts ("
@@ -142,7 +142,74 @@ static const char *gs_dep_context_schema =
     " PRIMARY KEY(edge_id,context_id));"
     "CREATE INDEX IF NOT EXISTS idx_dep_graph_edge_contexts_context"
     " ON dependency_graph_edge_contexts(context_id);"
-    "PRAGMA user_version=4;";
+    ";
+
+
+static int gs_dep_user_version(sqlite3 *db, int *version)
+{
+    sqlite3_stmt *stmt = NULL;
+    int rc;
+
+    if (sqlite3_prepare_v2(db, "PRAGMA user_version;", -1, &stmt, NULL) != SQLITE_OK) {
+        return -1;
+    }
+    rc = sqlite3_step(stmt);
+    if (rc != SQLITE_ROW) {
+        sqlite3_finalize(stmt);
+        return -1;
+    }
+    *version = sqlite3_column_int(stmt, 0);
+    sqlite3_finalize(stmt);
+    return 0;
+}
+
+static int gs_dep_migrate(sqlite3 *db)
+{
+    int version = 0;
+    int rc = -1;
+
+    if (gs_dep_user_version(db, &version) != 0 || version < 0 || version > 4) {
+        return -1;
+    }
+
+    /*
+     * Versions 1 and 2 have no documented schema in this repository.
+     * Refuse to guess their layout or silently stamp them as current.
+     */
+    if (version == 1 || version == 2) {
+        return -1;
+    }
+
+    if (gs_dep_exec_sql(db, "PRAGMA foreign_keys=ON;") != 0 ||
+        gs_dep_exec_sql(db, "BEGIN IMMEDIATE;") != 0) {
+        return -1;
+    }
+
+    if (version == 0) {
+        if (gs_dep_exec_sql(db, gs_dep_schema) != 0 ||
+            gs_dep_exec_sql(db, "PRAGMA user_version=3;") != 0) {
+            goto rollback;
+        }
+        version = 3;
+    }
+
+    if (version == 3) {
+        if (gs_dep_exec_sql(db, gs_dep_context_schema) != 0 ||
+            gs_dep_exec_sql(db, "PRAGMA user_version=4;") != 0) {
+            goto rollback;
+        }
+    }
+
+    if (gs_dep_exec_sql(db, "COMMIT;") != 0) {
+        goto rollback;
+    }
+    rc = 0;
+    return rc;
+
+rollback:
+    (void)gs_dep_exec_sql(db, "ROLLBACK;");
+    return -1;
+}
 
 static int gs_dep_get_source(sqlite3 *db, const char *key,
                              const char *type, int64_t *source_id)
@@ -302,8 +369,7 @@ int gs_dependency_manager_open(gs_dependency_manager_t *manager,
         return -1;
     }
     sqlite3_busy_timeout(db, 3000);
-    if (gs_dep_exec_sql(db, gs_dep_schema) != 0 ||
-        gs_dep_exec_sql(db, gs_dep_context_schema) != 0) {
+    if (gs_dep_migrate(db) != 0) {
         sqlite3_close(db);
         return -1;
     }
