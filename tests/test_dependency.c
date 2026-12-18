@@ -28,7 +28,7 @@ static void test_dependency_migrations(void)
     char path[64];
     int fd;
     sqlite3 *db = NULL;
-    gs_dependency_manager_t manager = {0};
+    gs_dependency_manager_t manager = GS_DEPENDENCY_MANAGER_INIT;
 
     /* A new database advances through the baseline and context migrations. */
     strcpy(path, "/tmp/grifo-migration-test-XXXXXX");
