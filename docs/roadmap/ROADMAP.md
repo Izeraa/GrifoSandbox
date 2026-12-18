@@ -52,6 +52,11 @@
 - [ ] Testes negativos de isolamento e acesso ao host.
 
 ## Etapa 3 — API e ambientes persistentes
+- [ ] Definir CLI/terminal como cliente oficial da API/runtime.
+- [ ] Definir interface de automação por scripts `.sh`, sem duplicar lógica do núcleo.
+- [ ] Gerar executável nativo `.bin` a partir do mesmo ponto de entrada do CLI.
+- [ ] Definir saída estruturada para automação, códigos de saída e contrato de erros.
+- [ ] Testar equivalência de comportamento entre chamada direta, `.sh` e binário nativo.
 - [ ] API local autenticada/autorizada.
 - [ ] Ambientes que sobrevivem entre chamadas.
 - [ ] Filesystem temporário com limites.
