@@ -2,7 +2,16 @@
 
 **Estado:** runtime C11 em evolução. Core, Process Manager, Resource Manager, Namespace Manager e User Namespace Manager iniciais implementados. O user namespace, o mapeamento UID/GID e a execução foram validados no CI Ubuntu. O PID namespace já possui integração inicial com PID 1 supervisor/reaper, montagem opcional de procfs e testes de integração cuja execução privilegiada depende das permissões do host. O Filesystem Manager valida planos, abre rootfs, resolve/cria diretórios e abre origens bind por descritores; aplica bind/tmpfs e integra uma primeira troca de raiz via `pivot_root`; testes privilegiados e demais camadas de isolamento ainda pendentes. Não há isolamento completo de contêiner.
 
-O Grifo Sandbox é um projeto autocontido de execução controlada para IAs e aplicações. Poderá ser usado pelo Grifo Agent, MuseCpp e projetos independentes.
+O Grifo Sandbox é uma base independente e autocontida de execução controlada para IAs e aplicações.
+
+### Ecossistema consumidor
+
+- **Grifo Agent:** consumidor direto prioritário; poderá delegar execução de ferramentas, compilação, testes e workloads ao Sandbox.
+- **OpenHat:** consumidor direto futuro; poderá reutilizar a infraestrutura quando a integração com sua plataforma Linux móvel for projetada e validada. A primeira meta x86_64 não implica suporte ARM64/mobile.
+- **VulkanFox:** benefício indireto; poderá utilizar ferramentas, compiladores e processos fornecidos pelo Sandbox por meio de uma integração, sem transferir ao Sandbox responsabilidades de renderer, UI, Wayland ou runtime gráfico.
+- **MuseCpp e terceiros:** consumidores possíveis da API pública.
+
+O sentido da dependência é sempre do consumidor para o contrato público do Sandbox. O Sandbox não deve depender da lógica interna desses projetos nem criar dependências circulares.
 
 ## Critérios de qualidade
 
