@@ -447,7 +447,7 @@ void gs_dependency_manager_close(gs_dependency_manager_t *manager)
         return;
     }
     if (manager->database != NULL) {
-        sqlite3_close((sqlite3 *)manager->database);
+        (void)sqlite3_close_v2((sqlite3 *)manager->database);
         manager->database = NULL;
     }
 }
