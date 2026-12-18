@@ -17,7 +17,7 @@ A interface pública está em `include/grifo_sandbox/process.h`.
 - `timeout_ms = 0` significa sem timeout.
 - `max_output_bytes = 0` significa sem limite; quando definido, o limite é aplicado separadamente a stdout e stderr.
 - Quando a saída excede o limite, os bytes excedentes são descartados, os pipes continuam sendo drenados e `output_truncated` é marcado.
-- Quando o timeout expira, o grupo de processos recebe SIGKILL e `timed_out` é marcado. O mesmo deadline é usado durante o handshake do user namespace; a gravação dos mapas UID/GID é síncrona e o prazo é reavaliado imediatamente depois dela.
+- Quando o timeout expira, o grupo de processos recebe SIGKILL e `timed_out` é marcado. O mesmo deadline é usado durante o handshake do user namespace; a gravação dos mapas UID/GID é síncrona e o prazo é reavaliado imediatamente depois dela. Interrupções de `poll()` por sinais não reiniciam o prazo: o tempo restante é recalculado a cada `EINTR`.
 - O chamador libera os buffers com `gs_process_result_free`.
 
 ## Execução vinculada a recursos
@@ -56,7 +56,7 @@ Não executar código não confiável com esta API antes de implementar e valida
 
 ## Testes
 
-`make test` executa os testes do Core, Process Manager, Resource Manager, Namespace Manager e validação de configuração do User Namespace Manager. Os testes do Process Manager cobrem execução normal, captura dos dois fluxos, código de saída, truncamento, timeout, validação de grupo inativo e falha fechada quando a associação ao cgroup falha. Esse teste negativo usa um diretório temporário falso; não substitui um teste positivo em cgroup v2 delegado. A integração positiva exige um cgroup v2 delegado e ainda precisa de teste de integração no ambiente-alvo.
+`make test` executa os testes do Core, Process Manager, Resource Manager, Namespace Manager e validação de configuração do User Namespace Manager. Os testes do Process Manager cobrem execução normal, captura dos dois fluxos, código de saída, truncamento, timeout, timeout sob sinais repetidos, validação de grupo inativo e falha fechada quando a associação ao cgroup falha. Esse teste negativo usa um diretório temporário falso; não substitui um teste positivo em cgroup v2 delegado. A integração positiva exige um cgroup v2 delegado e ainda precisa de teste de integração no ambiente-alvo.
 
 ## Higiene de descritores (FD Manager)
 
