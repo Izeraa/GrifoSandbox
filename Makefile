@@ -91,7 +91,7 @@ $(BUILD_DIR)/user_namespace.o: src/runtime/user_namespace.c include/grifo_sandbo
 $(BUILD_DIR)/filesystem.o: src/runtime/filesystem.c include/grifo_sandbox/filesystem.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/pid_manager.o: src/runtime/pid_manager.c include/grifo_sandbox/pid_manager.h | $(BUILD_DIR)
+$(BUILD_DIR)/pid_manager.o: src/runtime/pid_manager.c include/grifo_sandbox/pid_manager.h include/grifo_sandbox/security.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/dependency.o: src/runtime/dependency.c include/grifo_sandbox/dependency.h | $(BUILD_DIR)
