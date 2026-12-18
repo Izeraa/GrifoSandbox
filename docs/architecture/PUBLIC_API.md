@@ -230,4 +230,4 @@ Este documento não certifica o isolamento existente. O runtime ainda não possu
 
 ## 15. Modelo canônico de dados
 
-O modelo lógico inicial de identidades, permissões, ambientes, requests de execução, resultados, capacidades e evidências está descrito em [DATA_MODEL.md](DATA_MODEL.md). Esse documento é independente de linguagem e não define ainda JSON Schema, protocolo serializado ou ABI C11. Os critérios de revisão e congelamento do schema permanecem pendentes.
+O modelo lógico inicial está descrito em [DATA_MODEL.md](DATA_MODEL.md). As decisões propostas de JSON UTF-8, JSON Schema Draft 2020-12, envelope versionado e binding C11 estão em [SERIALIZATION.md](SERIALIZATION.md). Esses documentos ainda são propostas: não existem schemas publicados, header ABI estável ou implementação de transporte.
