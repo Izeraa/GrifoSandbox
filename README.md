@@ -100,7 +100,8 @@ Implementado:
 - Core e ciclo de vida mínimo.
 - Process Manager com execução direta via `execvp`, captura de saída, timeout, truncamento, limpeza de descritores e integração opt-in com Security Manager.
 - Resource Manager inicial para cgroups v2 e associação do processo antes de exec.
-- Namespaces mount, network, IPC e UTS.
+- Namespaces mount, network, IPC, UTS e integração inicial de PID namespace com PID 1 supervisor/reaper.
+- PID Manager com encaminhamento de sinais, recolhimento de descendentes e aplicação da política de segurança no filho de workload após o fork do supervisor.
 - User namespace com handshake e mapas UID/GID configurados pelo pai.
 - Validação de configuração do Filesystem Manager.
 - Abertura de rootfs e origens bind por descritores, sem seguir symlinks nos componentes.
@@ -114,7 +115,7 @@ Implementado:
 Ainda não implementado ou validado:
 - Testes privilegiados abrangentes de `pivot_root`, desmontagem, rollback e acesso ao host.
 - Isolamento efetivo do filesystem.
-- Validação privilegiada abrangente de PID namespace, procfs, `pivot_root`, encerramento por `cgroup.kill` e morte inesperada do PID 1; perfil seccomp allowlist e endurecimento adicional.
+- Execução positiva em ambiente privilegiado dos testes de PID namespace/procfs, `pivot_root`, encerramento por `cgroup.kill` e morte inesperada do PID 1; o CI atual reporta SKIP nesses cenários por restrições do runner. O perfil seccomp allowlist mínimo existe, mas continua experimental e precisa de validação com workloads reais.
 - SQLite, pilha LIFO, persistência e API para clientes.
 - Compartilhamento multi-IA e permissões.
 - Teste positivo de cgroup v2 delegado e matriz ampla de kernels/políticas.
