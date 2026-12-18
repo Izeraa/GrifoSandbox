@@ -61,8 +61,8 @@ A futura extração para um repositório independente não deverá exigir mudan�
 
 ## 9. Regra de mudança
 
-Novos módulos podem ser propostos e desenvolvidos isoladamente. Alterações em módulos existentes, mudanças de contrato e integrações com Grifo Agent, MuseCpp ou Sentinela exigem autorização explícita do responsável pelo projeto.
+Novos módulos podem ser propostos e desenvolvidos isoladamente. Alterações em módulos existentes, mudanças de contrato e integrações com Grifo Agent, MuseCpp ou Sentinela exigem autorização explícita do responsável pelo projeto. A autorização pode ser contínua dentro de um escopo definido, mas não permite expansão automática dos objetivos nem enfraquecimento de controles de segurança.
 
 ## 10. Estado verificável
 
-Este documento registra intenções e decisões iniciais. Não comprova que qualquer funcionalidade foi implementada, compilada, testada ou auditada.
+Este documento registra intenções e decisões iniciais. Não comprova que qualquer funcionalidade foi implementada, compilada, testada ou auditada. A conclusão de funcionalidades segue os critérios de [QUALITY_GATES.md](QUALITY_GATES.md): compilar não basta e SKIP nunca equivale a PASS.
