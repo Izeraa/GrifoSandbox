@@ -34,6 +34,8 @@ typedef struct gs_dependency_manager {
     void *database;
 } gs_dependency_manager_t;
 
+#define GS_DEPENDENCY_MANAGER_INIT { NULL }
+
 typedef struct gs_dependency_scan_result {
     gs_dependency_status_t status;
     size_t discovered_count;
