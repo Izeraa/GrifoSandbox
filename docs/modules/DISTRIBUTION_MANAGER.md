@@ -61,6 +61,36 @@ O Distribution Manager será responsável por:
 
 Ele não será um agente de IA, instalador genérico do sistema hospedeiro, gerenciador de projetos do usuário nem substituto do Filesystem Manager.
 
+
+### 3.1 Acesso pelo CLI, scripts e binário nativo
+
+O Distribution Manager não terá uma interface administrativa paralela. Suas operações serão expostas pelo contrato público do Grifo Sandbox e poderão ser acionadas pelo CLI oficial.
+
+As operações administrativas previstas incluem:
+
+- listar distribuições e versões disponíveis;
+- inspecionar estado, plataforma, arquitetura e caminhos registrados;
+- verificar a integridade do backup;
+- preparar uma distribuição a partir de uma origem explicitamente informada;
+- restaurar o ambiente de trabalho a partir de um backup validado.
+
+Exemplos ilustrativos de comandos (a sintaxe final ainda não foi definida):
+
+```sh
+grifo-sandbox distro list
+grifo-sandbox distro inspect rust
+grifo-sandbox distro verify rust
+grifo-sandbox distro restore rust
+```
+
+Esses exemplos descrevem operações desejadas, não comandos já implementados. O comando de restauração deverá recusar operações enquanto houver processos usando a distribuição e nunca poderá aceitar um destino arbitrário fora da área administrada.
+
+Os scripts `.sh` deverão apenas localizar e chamar o CLI oficial, encaminhando argumentos, saída e código de retorno sem reproduzir regras de negócio. O executável nativo `.bin` será compilado a partir do mesmo ponto de entrada do CLI. Os três meios deverão produzir os mesmos efeitos e respeitar as mesmas validações e controles de segurança.
+
+Para automação, o CLI deverá oferecer saída estruturada estável (por exemplo JSON), além da saída legível para pessoas. Erros não poderão ser convertidos em sucesso por wrappers; códigos de saída deverão ser preservados.
+
+A administração de distribuições não autoriza o CLI, scripts ou binário a contornar o Core, o Dependency Manager, o Filesystem Manager ou as políticas de isolamento do Process Manager.
+
 ## 4. Distribuição, ambiente de trabalho e backup
 
 Cada distribuição terá uma pasta própria. A estrutura inicial proposta é:
@@ -74,9 +104,11 @@ GrifoSandbox/
 │   ├── Python/
 │   │   ├── Environment/
 │   │   └── Backup.zip
-│   └── GCC/
-│       ├── Environment/
-│       └── Backup.zip
+│   ├── GCC/
+│   │   ├── Environment/
+│   │   └── Backup.zip
+│   └── Debian/
+│       └── Rootfs/
 └── Database/
     └── distributions.sqlite
 ```
