@@ -17,7 +17,7 @@ A interface pública está em `include/grifo_sandbox/process.h`.
 - `timeout_ms = 0` significa sem timeout.
 - `max_output_bytes = 0` significa sem limite; quando definido, o limite é aplicado separadamente a stdout e stderr.
 - Quando a saída excede o limite, os bytes excedentes são descartados, os pipes continuam sendo drenados e `output_truncated` é marcado.
-- Quando o timeout expira, o grupo de processos recebe SIGKILL e `timed_out` é marcado.
+- Quando o timeout expira, o grupo de processos recebe SIGKILL e `timed_out` é marcado. O mesmo deadline é usado durante o handshake do user namespace; a gravação dos mapas UID/GID é síncrona e o prazo é reavaliado imediatamente depois dela.
 - O chamador libera os buffers com `gs_process_result_free`.
 
 ## Execução vinculada a recursos
@@ -48,7 +48,7 @@ Nessa API, `spec->working_directory` deve ser NULL; use `filesystem->working_dir
 
 ## Limitações de segurança
 
-A integração garante a ordem de associação antes de `exec` e tenta separar os namespaces selecionados, mas **não transforma o Sandbox em um contêiner seguro**. Ainda faltam PID namespace, redução de privilégios/capacidades, seccomp e política de rede. A implementação de `pivot_root` é inicial e ainda não foi validada por testes privilegiados de acesso ao host e mount escape. A hierarquia cgroups v2 deve estar previamente delegada e configurada com os controladores necessários.
+A integração oferece PID namespace com init/reaper, redução de capabilities e seccomp opt-in, mas **não transforma o Sandbox em um contêiner seguro**. A execução positiva desses caminhos privilegiados ainda não foi comprovada no CI atual: o runner bloqueou `unshare(CLONE_NEWPID)` e os testes correspondentes reportaram SKIP. A combinação da allowlist mínima com PID namespace também foi implementada para aplicar o filtro somente no filho de workload, depois do fork do supervisor, mas seu teste privilegiado foi SKIP no runner. A implementação de `pivot_root` ainda precisa de testes positivos de acesso ao host e mount escape. A hierarquia cgroups v2 deve estar previamente delegada e configurada com os controladores necessários.
 
 O grupo de processos ajuda a encerrar processos descendentes pertencentes ao grupo, mas não é uma fronteira de segurança: um descendente pode criar outro grupo/sessão. O timeout também pode ser acionado enquanto descendentes mantêm stdout/stderr abertos.
 
@@ -98,9 +98,7 @@ A configuração combina:
   carregamento de módulos, reboot, swap, setns/unshare e keyctl). O filtro
   valida a arquitetura e encerra o processo se ela não corresponder.
 
-Seccomp exige explicitamente `GS_SECURITY_NO_NEW_PRIVS`. A ordem no filho é:
-preparar namespaces e filesystem, reduzir capabilities, ativar no_new_privs,
-instalar seccomp, limpar descritores herdados e executar.
+Seccomp exige explicitamente `GS_SECURITY_NO_NEW_PRIVS`. Sem PID namespace, a ordem no filho é: preparar namespaces e filesystem, reduzir capabilities, ativar no_new_privs, instalar seccomp, limpar descritores herdados e executar. Com PID namespace, a preparação do init/reaper ocorre antes da política; o filtro e a redução de privilégios entram no filho de workload, depois do fork interno.
 
 **Importante:** o perfil seccomp atual é uma denylist de defesa em profundidade,
 com política padrão ALLOW. Não é uma allowlist completa, não prova isolamento
