@@ -122,6 +122,15 @@
 - [ ] Testar estados negativos, conflitos, dependências opcionais e compartilhadas.
 - [ ] Validar cenário AppImage/FUSE em hosts compatíveis.
 
+## Etapa 9 — Integração com o ecossistema
+
+- [ ] Definir contrato público de integração para clientes externos, independente da linguagem do consumidor.
+- [ ] Criar um cliente/adaptador de referência para o Grifo Agent, sem acoplar o runtime à lógica do agente.
+- [ ] Documentar requisitos e limites para futura integração direta com OpenHat, incluindo a diferença entre Linux x86_64 inicial e plataformas móveis/ARM64.
+- [ ] Definir o fluxo de integração indireta do VulkanFox para uso de compiladores, ferramentas e execução de workloads, sem misturar responsabilidades gráficas.
+- [ ] Criar testes de contrato para garantir que clientes externos não contornem validações, permissões ou isolamento.
+- [ ] Validar versionamento e compatibilidade da API entre versões do Sandbox e de seus consumidores.
+
 ## Etapas futuras
 - [ ] Snapshots e restauração.
 - [ ] Ambientes paralelos.
