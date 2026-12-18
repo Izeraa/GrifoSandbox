@@ -124,8 +124,7 @@ static const char *gs_dep_schema =
     " id INTEGER PRIMARY KEY, graph_id INTEGER NOT NULL REFERENCES dependency_graphs(id) ON DELETE CASCADE,"
     " node_id INTEGER NOT NULL REFERENCES dependency_graph_nodes(id),"
     " tag TEXT NOT NULL, raw_path TEXT NOT NULL, expanded_path TEXT, state TEXT NOT NULL);"
-    "CREATE INDEX IF NOT EXISTS idx_dep_graph_search_paths_node ON dependency_graph_search_paths(graph_id,node_id);"
-    ";
+    "CREATE INDEX IF NOT EXISTS idx_dep_graph_search_paths_node ON dependency_graph_search_paths(graph_id,node_id);";
 
 static const char *gs_dep_context_schema =
     "CREATE TABLE IF NOT EXISTS dependency_graph_resolution_contexts ("
@@ -141,8 +140,7 @@ static const char *gs_dep_context_schema =
     " context_id INTEGER NOT NULL REFERENCES dependency_graph_resolution_contexts(id) ON DELETE CASCADE,"
     " PRIMARY KEY(edge_id,context_id));"
     "CREATE INDEX IF NOT EXISTS idx_dep_graph_edge_contexts_context"
-    " ON dependency_graph_edge_contexts(context_id);"
-    ";
+    " ON dependency_graph_edge_contexts(context_id);";
 
 
 static int gs_dep_user_version(sqlite3 *db, int *version)
