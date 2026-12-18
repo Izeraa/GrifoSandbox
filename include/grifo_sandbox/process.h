@@ -19,6 +19,12 @@ typedef enum gs_process_status {
     GS_PROCESS_ERROR_NO_MEMORY
 } gs_process_status_t;
 
+typedef enum gs_process_stdin_mode {
+    GS_PROCESS_STDIN_INHERIT = 0,
+    GS_PROCESS_STDIN_DEV_NULL,
+    GS_PROCESS_STDIN_FD
+} gs_process_stdin_mode_t;
+
 typedef struct gs_process_spec {
     const char *const *argv;
     const char *working_directory;
@@ -26,6 +32,14 @@ typedef struct gs_process_spec {
     unsigned int timeout_ms;
     /* Maximum captured bytes for each stream. Zero means unlimited. */
     size_t max_output_bytes;
+    /*
+     * NULL inherits the caller environment; otherwise this NULL-terminated
+     * vector is passed to execvpe (an empty vector gives an empty environment).
+     */
+    const char *const *envp;
+    /* INHERIT preserves stdin; DEV_NULL connects /dev/null; FD duplicates stdin_fd. */
+    gs_process_stdin_mode_t stdin_mode;
+    int stdin_fd;
 } gs_process_spec_t;
 
 typedef struct gs_process_result {
