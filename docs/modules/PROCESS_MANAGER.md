@@ -13,7 +13,9 @@ A interface pública está em `include/grifo_sandbox/process.h`.
 - Recebe vetor de argumentos terminado em NULL.
 - Usa `execvp` para iniciar o executável diretamente; não invoca shell implicitamente.
 - Permite diretório de trabalho opcional.
-- **Limitação atual:** o processo herda o ambiente (`environ`) e o stdin do chamador. Ainda não existe allowlist de variáveis nem configuração de stdin por descritor/modo.
+- Por compatibilidade, `envp == NULL` herda `environ`; quando `envp` é fornecido, somente as variáveis listadas são passadas a `execvpe` (um vetor vazio produz ambiente vazio). As entradas devem estar no formato `NOME=valor`.
+- `stdin_mode` controla a entrada: `GS_PROCESS_STDIN_INHERIT` preserva o stdin do chamador, `GS_PROCESS_STDIN_DEV_NULL` conecta `/dev/null`, e `GS_PROCESS_STDIN_FD` duplica `stdin_fd` para o descritor 0.
+- **Atenção:** os modos de herança continuam disponíveis para compatibilidade. Para workloads não confiáveis, o chamador deve fornecer um `envp` explícito (idealmente mínimo) e usar `GS_PROCESS_STDIN_DEV_NULL` ou um descritor controlado.
 - A chamada é síncrona.
 - `timeout_ms = 0` significa sem timeout.
 - `max_output_bytes = 0` significa sem limite; quando definido, o limite é aplicado separadamente a stdout e stderr.
@@ -53,7 +55,7 @@ A integração oferece PID namespace com init/reaper, redução de capabilities 
 
 O grupo de processos ajuda a encerrar processos descendentes pertencentes ao grupo, mas não é uma fronteira de segurança: um descendente pode criar outro grupo/sessão. O timeout também pode ser acionado enquanto descendentes mantêm stdout/stderr abertos.
 
-Não executar código não confiável com esta API antes de implementar e validar as demais camadas de isolamento. Como o ambiente e o stdin são herdados, variáveis com tokens/segredos e dados enviados ao stdin do processo chamador podem ser expostos ao workload. Até existir uma API explícita de ambiente sanitizado e stdin controlado, não mantenha segredos no ambiente do processo hospedeiro ao executar workloads que não sejam confiáveis.
+Não executar código não confiável com esta API antes de implementar e validar as demais camadas de isolamento. Os modos de herança continuam sendo o padrão por compatibilidade. Se o chamador usar `envp == NULL` ou `GS_PROCESS_STDIN_INHERIT`, variáveis com tokens/segredos e dados enviados ao stdin do processo chamador podem ser expostos ao workload. Para workloads não confiáveis, forneça ambiente explícito e stdin controlado; isso reduz essa exposição, mas não torna o Sandbox seguro nem substitui as demais camadas de isolamento.
 
 ## Testes
 
