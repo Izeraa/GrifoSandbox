@@ -23,6 +23,7 @@ tar --no-same-owner -xJf "$WORK/rootfs.tar.xz" -C "$DISTRO"
 echo 'APT::Sandbox::User "root";' > "$DISTRO/etc/apt/apt.conf.d/99grifo"
 rm -f "$DISTRO/etc/resolv.conf"
 cp /etc/resolv.conf "$DISTRO/etc/resolv.conf" 2>/dev/null || true
+cp /etc/hosts "$DISTRO/etc/hosts" 2>/dev/null || true
 [ -x build/grifo-sandbox ] || make build/grifo-sandbox
 ./build/grifo-sandbox distro register "$DISTRO" debian bookworm \
     bin/bash debian

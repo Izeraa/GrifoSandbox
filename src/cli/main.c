@@ -33,7 +33,7 @@ static void print_usage(FILE *out)
         "Grifo Sandbox %s\n"
         "Uso:\n"
         "  grifo-sandbox run [--timeout MS] [--max-output BYTES] [--cwd DIR]\n"
-        "                    [--namespace mount,network,ipc,uts,pid] [--user-namespace]\n"
+        "                    [--namespace mount,network,ipc,uts,pid] [--network host|none] [--user-namespace]\n"
         "                    [--security minimal|shell|development|network|no-new-privs,drop-capabilities,seccomp-denylist,seccomp-allowlist]\n"
         "                    [--rootfs DIR] [--distro DIR] [--bind ORIGEM:DESTINO[:rw]] [--tmpfs DESTINO:BYTES] [--mount-proc] [--tmp BYTES]\n"
         "                    [--cgroup-root DIR] [--memory-max BYTES] [--cpu-quota-us US]\n"
@@ -425,6 +425,18 @@ static int command_run(int argc, char **argv)
         } else if (strcmp(argv[index], "--namespace") == 0 && index + 1 < argc) {
             if (parse_namespaces(argv[index + 1], &namespaces.flags) != 0) {
                 fprintf(stderr, "grifo-sandbox: namespace inválido: %s\n", argv[index + 1]);
+                return 2;
+            }
+            index += 2;
+        } else if (strcmp(argv[index], "--network") == 0 && index + 1 < argc) {
+            /* Rede é decisão explícita: host (padrão, a rede da
+             * máquina) ou none (namespace de rede, sem rede). */
+            if (strcmp(argv[index + 1], "host") == 0) {
+                namespaces.flags &= ~GS_NAMESPACE_NETWORK;
+            } else if (strcmp(argv[index + 1], "none") == 0) {
+                namespaces.flags |= GS_NAMESPACE_NETWORK;
+            } else {
+                fprintf(stderr, "grifo-sandbox: rede inválida: %s\n", argv[index + 1]);
                 return 2;
             }
             index += 2;

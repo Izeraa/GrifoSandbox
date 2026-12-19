@@ -338,6 +338,8 @@ origem), extrai para a pasta e registra como `kind=debian`, entrada
 funcionando só lá dentro — provado instalando o pacote `hello` de
 dentro da caixa. Ajustes da receita: `APT::Sandbox::User "root"`
 (user namespace mapeia um uid só, o `_apt` não existe lá dentro) e
-`resolv.conf` real no lugar do symlink para o systemd. Rede continua
-sendo decisão de quem executa: sem namespace de rede ela é a do
-host; com `--namespace network`, o Debian fica sem rede.
+`resolv.conf` real no lugar do symlink para o systemd. Rede: o Debian roda sempre com a rede da máquina por padrão
+(`--network host`, que é o padrão de toda execução); só fica sem
+rede se quem executa pedir `--network none` explicitamente. A
+receita copia `resolv.conf` e `hosts` do host para o DNS funcionar
+lá dentro.
