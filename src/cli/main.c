@@ -854,6 +854,7 @@ static int command_run(int argc, char **argv)
     int mount_proc = 0;
     const char *cgroup_root = NULL;
     const char *journal_path = NULL;
+    const char *request_id = NULL;
     const char *client = NULL;
     const char *permission = NULL;
     const char *environment_dir = NULL;
@@ -898,6 +899,9 @@ static int command_run(int argc, char **argv)
             index += 2;
         } else if (strcmp(argv[index], "--journal") == 0 && index + 1 < argc) {
             journal_path = argv[index + 1];
+            index += 2;
+        } else if (strcmp(argv[index], "--request-id") == 0 && index + 1 < argc) {
+            request_id = argv[index + 1];
             index += 2;
         } else if (strcmp(argv[index], "--cwd") == 0 && index + 1 < argc) {
             cwd = argv[index + 1];
@@ -1245,11 +1249,34 @@ static int command_run(int argc, char **argv)
     if (journal_path != NULL) {
         char description[256];
         snprintf(description, sizeof(description),
-                 "run client=%s permission=%s environment=%s %s",
+                 "run client=%s permission=%s environment=%s request=%s %s",
                  client != NULL ? client : "-",
                  permission != NULL ? permission : "-",
                  environment_dir != NULL ? environment_dir : "-",
+                 request_id != NULL ? request_id : "-",
                  spec.argv != NULL && spec.argv[0] != NULL ? spec.argv[0] : "?");
+        if (request_id != NULL) {
+            /* Idempotência: mesma chave já terminada não executa de
+               novo; devolve o código registrado no journal. */
+            FILE *existing = fopen(journal_path, "r");
+            char line[512], needle[128];
+            snprintf(needle, sizeof(needle), "request=%s ", request_id);
+            if (existing != NULL) {
+                while (fgets(line, sizeof(line), existing) != NULL) {
+                    char *exit_at;
+                    if (strstr(line, "\tfinished\t") != NULL &&
+                        strstr(line, needle) != NULL &&
+                        (exit_at = strstr(line, "exit=")) != NULL) {
+                        int previous = atoi(exit_at + 5);
+                        fclose(existing);
+                        printf("idempotente: request=%s ja terminou exit=%d\n",
+                               request_id, previous);
+                        return previous;
+                    }
+                }
+                fclose(existing);
+            }
+        }
         if (gs_journal_push(journal_path, "started", description, NULL) !=
             GS_JOURNAL_OK) {
             fprintf(stderr, "grifo-sandbox: journal recusado: %s\n", journal_path);
@@ -1338,10 +1365,11 @@ static int command_run(int argc, char **argv)
     if (journal_path != NULL) {
         char description[256];
         snprintf(description, sizeof(description),
-                 "run client=%s permission=%s environment=%s %s exit=%d",
+                 "run client=%s permission=%s environment=%s request=%s %s exit=%d",
                  client != NULL ? client : "-",
                  permission != NULL ? permission : "-",
                  environment_dir != NULL ? environment_dir : "-",
+                 request_id != NULL ? request_id : "-",
                  spec.argv != NULL && spec.argv[0] != NULL ? spec.argv[0] : "?",
                  exit_code);
         (void)gs_journal_push(journal_path,
