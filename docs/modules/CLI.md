@@ -39,10 +39,17 @@ falhar, o CLI recusa — nunca degrada para execução sem isolamento.
 `timed_out`, `output_truncated`, `stdout` e `stderr` escapados.
 
 Provado compilando e rodando: echo com JSON, namespace network+uts,
-perfil `minimal` sobre `/bin/true` e user namespace com `id`
-mostrando uid=0 dentro. Ainda faltam: filesystem/rootfs e cgroup no
-CLI, ambientes persistentes e o executável `.bin` a partir do mesmo
-ponto de entrada.
+perfil `minimal` sobre `/bin/true`, user namespace com `id` mostrando
+uid=0 dentro, e rootfs com `pivot_root` executando `/bin/echo` de
+dentro da raiz nova. Ainda faltam: ambientes persistentes e o
+executável `.bin` a partir do mesmo ponto de entrada.
+
+`--rootfs DIR` entra na raiz nova (mount namespace é acrescentado
+automaticamente), `--bind ORIGEM:DESTINO[:rw]` e
+`--tmpfs DESTINO:BYTES` montam dentro dela, `--mount-proc` monta
+procfs (exige `--namespace pid`), e `--cgroup-root DIR` com
+`--memory-max`/`--cpu-quota-us` associa o comando a um cgroup v2
+delegado antes do exec.
 
 ## Padrão seguro
 

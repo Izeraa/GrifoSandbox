@@ -259,6 +259,14 @@ static gs_process_status_t process_run_internal(
         if (namespaces != NULL &&
             gs_namespace_enter(namespaces) != GS_NAMESPACE_OK)
             _exit(125);
+        /* Open /dev/null before pivot_root: inside the rootfs there may
+           be no /dev at all, and secure stdin must not depend on it. */
+        int null_fd = -1;
+        if (spec->stdin_mode == GS_PROCESS_STDIN_DEV_NULL) {
+            null_fd = open("/dev/null", O_RDONLY);
+            if (null_fd < 0)
+                _exit(126);
+        }
         if (filesystem != NULL) {
             gs_filesystem_mount_state_t mount_state =
                 GS_FILESYSTEM_MOUNT_STATE_INIT;
@@ -274,8 +282,7 @@ static gs_process_status_t process_run_internal(
                 _exit(126);
         }
         if (spec->stdin_mode == GS_PROCESS_STDIN_DEV_NULL) {
-            int null_fd = open("/dev/null", O_RDONLY);
-            if (null_fd < 0 || dup2(null_fd, STDIN_FILENO) < 0)
+            if (dup2(null_fd, STDIN_FILENO) < 0)
                 _exit(126);
             if (null_fd != STDIN_FILENO) close(null_fd);
         } else if (spec->stdin_mode == GS_PROCESS_STDIN_FD &&

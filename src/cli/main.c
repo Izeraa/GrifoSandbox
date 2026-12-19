@@ -31,6 +31,8 @@ static void print_usage(FILE *out)
         "  grifo-sandbox run [--timeout MS] [--max-output BYTES] [--cwd DIR]\n"
         "                    [--namespace mount,network,ipc,uts,pid] [--user-namespace]\n"
         "                    [--security minimal|no-new-privs,drop-capabilities,seccomp-denylist,seccomp-allowlist]\n"
+        "                    [--rootfs DIR] [--bind ORIGEM:DESTINO[:rw]] [--tmpfs DESTINO:BYTES] [--mount-proc]\n"
+        "                    [--cgroup-root DIR] [--memory-max BYTES] [--cpu-quota-us US]\n"
         "                    [--json] [--inherit-env] [--inherit-stdin] [--env NOME=valor] -- comando [args...]\n"
         "\n"
         "Padrão seguro: ambiente filtrado (PATH, LANG, LC_ALL, TZ), stdin em\n"
@@ -154,6 +156,13 @@ static int command_run(int argc, char **argv)
     int inherit_stdin = 0;
     const char *extra_env[64];
     size_t extra_env_count = 0;
+    const char *rootfs = NULL;
+    gs_filesystem_mount_t mounts[64];
+    size_t mount_count = 0;
+    int mount_proc = 0;
+    const char *cgroup_root = NULL;
+    unsigned long memory_max = 0;
+    unsigned long cpu_quota = 0;
     int index = 0;
     gs_process_spec_t spec;
     gs_process_result_t result;
@@ -207,6 +216,62 @@ static int command_run(int argc, char **argv)
                 return 2;
             }
             extra_env[extra_env_count++] = argv[index + 1];
+            index += 2;
+        } else if (strcmp(argv[index], "--rootfs") == 0 && index + 1 < argc) {
+            rootfs = argv[index + 1];
+            index += 2;
+        } else if (strcmp(argv[index], "--bind") == 0 && index + 1 < argc) {
+            char *spec_text = argv[index + 1];
+            char *colon = strchr(spec_text, ':');
+            char *dest;
+            if (colon == NULL || mount_count >= 64) {
+                fprintf(stderr, "grifo-sandbox: --bind precisa de ORIGEM:DESTINO[:rw]\n");
+                return 2;
+            }
+            *colon = '\0';
+            dest = colon + 1;
+            mounts[mount_count].type = GS_FILESYSTEM_MOUNT_BIND;
+            mounts[mount_count].source = spec_text;
+            mounts[mount_count].size_limit_bytes = 0;
+            mounts[mount_count].flags = 0;
+            {
+                size_t len = strlen(dest);
+                if (len > 3 && strcmp(dest + len - 3, ":rw") == 0) {
+                    dest[len - 3] = '\0';
+                    mounts[mount_count].flags = GS_FILESYSTEM_MOUNT_READ_WRITE;
+                }
+            }
+            mounts[mount_count].destination = dest;
+            mount_count++;
+            index += 2;
+        } else if (strcmp(argv[index], "--tmpfs") == 0 && index + 1 < argc) {
+            char *spec_text = argv[index + 1];
+            char *colon = strrchr(spec_text, ':');
+            unsigned long size = 0;
+            if (colon == NULL || mount_count >= 64 ||
+                parse_unsigned(colon + 1, &size) != 0 || size == 0) {
+                fprintf(stderr, "grifo-sandbox: --tmpfs precisa de DESTINO:BYTES\n");
+                return 2;
+            }
+            *colon = '\0';
+            mounts[mount_count].type = GS_FILESYSTEM_MOUNT_TMPFS;
+            mounts[mount_count].source = NULL;
+            mounts[mount_count].destination = spec_text;
+            mounts[mount_count].size_limit_bytes = size;
+            mounts[mount_count].flags = 0;
+            mount_count++;
+            index += 2;
+        } else if (strcmp(argv[index], "--mount-proc") == 0) {
+            mount_proc = 1;
+            index += 1;
+        } else if (strcmp(argv[index], "--cgroup-root") == 0 && index + 1 < argc) {
+            cgroup_root = argv[index + 1];
+            index += 2;
+        } else if (strcmp(argv[index], "--memory-max") == 0 && index + 1 < argc) {
+            if (parse_unsigned(argv[index + 1], &memory_max) != 0) return 2;
+            index += 2;
+        } else if (strcmp(argv[index], "--cpu-quota-us") == 0 && index + 1 < argc) {
+            if (parse_unsigned(argv[index + 1], &cpu_quota) != 0) return 2;
             index += 2;
         } else if (strcmp(argv[index], "--json") == 0) {
             json = 1;
@@ -274,10 +339,45 @@ static int command_run(int argc, char **argv)
             user_namespace.uid_outside = (uint32_t)getuid();
             user_namespace.gid_outside = (uint32_t)getgid();
         }
-        status = gs_process_run_with_security(
-            &spec, NULL, &namespaces,
-            use_user_namespace ? &user_namespace : NULL,
-            &security, &result);
+        {
+            gs_resource_group_t group = GS_RESOURCE_GROUP_INIT;
+            gs_resource_group_t *group_ptr = NULL;
+            if (cgroup_root != NULL) {
+                gs_resource_limits_t limits;
+                memset(&limits, 0, sizeof(limits));
+                limits.memory_max_bytes = memory_max;
+                limits.cpu_quota_us = cpu_quota;
+                if (gs_resource_group_create(cgroup_root, "grifo-sandbox-cli", &group) != GS_RESOURCE_OK ||
+                    gs_resource_group_set_limits(&group, &limits) != GS_RESOURCE_OK) {
+                    fprintf(stderr, "grifo-sandbox: cgroup recusado em %s\n", cgroup_root);
+                    return 126;
+                }
+                group_ptr = &group;
+            }
+            if (rootfs != NULL) {
+                gs_filesystem_config_t filesystem = GS_FILESYSTEM_CONFIG_INIT;
+                filesystem.rootfs_path = rootfs;
+                filesystem.working_directory = cwd;
+                filesystem.mounts = mounts;
+                filesystem.mount_count = mount_count;
+                filesystem.mount_proc = mount_proc;
+                namespaces.flags |= GS_NAMESPACE_MOUNT;
+                spec.working_directory = NULL;
+                status = gs_process_run_with_filesystem_security(
+                    &spec, group_ptr, &namespaces,
+                    use_user_namespace ? &user_namespace : NULL,
+                    &filesystem, &security, &result);
+            } else {
+                status = gs_process_run_with_security(
+                    &spec, group_ptr, &namespaces,
+                    use_user_namespace ? &user_namespace : NULL,
+                    &security, &result);
+            }
+            if (group_ptr != NULL) {
+                (void)gs_resource_group_wait_empty(&group, 5000);
+                (void)gs_resource_group_destroy(&group);
+            }
+        }
     }
     if (status != GS_PROCESS_OK) {
         fprintf(stderr, "grifo-sandbox: %s\n", gs_process_status_string(status));
