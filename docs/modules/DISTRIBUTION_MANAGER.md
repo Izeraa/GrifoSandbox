@@ -308,3 +308,22 @@ scripts/build-sqlite-distro.sh
 ./build/grifo-sandbox run --user-namespace --distro build/distros/sqlite --
 ./build/grifo-sandbox run --user-namespace --distro build/distros/sqlite -- "SELECT 40+2"
 ```
+
+## Falsas distros Rust, GCC e Python
+
+Receitas na ordem pedida pelo Izera: Rust, depois GCC, depois
+Python. Cada receita copia a ferramenta já instalada na máquina
+com o fecho de bibliotecas, registra com manifesto e hash, e não
+baixa nem instala nada no host:
+
+```sh
+scripts/build-rust-distro.sh    # rustc + cargo + sysroot
+scripts/build-gcc-distro.sh     # gcc + cc1 + headers + CRT
+scripts/build-python-distro.sh  # python3 + biblioteca padrão
+./build/grifo-sandbox run --user-namespace --distro build/distros/gcc -- -o /work/prova /work/prova.c
+./build/grifo-sandbox run --user-namespace --distro build/distros/python -- -c "print(40+2)"
+```
+
+Provado: GCC compilou dentro da caixa e o programa retornou 42;
+Python imprimiu 42. Rust aguarda máquina com toolchain instalada
+para a mesma prova.
