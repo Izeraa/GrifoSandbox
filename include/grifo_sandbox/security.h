@@ -18,7 +18,7 @@ typedef enum gs_security_profile {
     GS_SECURITY_PROFILE_NETWORK
 } gs_security_profile_t;
 #define GS_SECURITY_NO_NEW_PRIVS      (1u << 0)
-#define GS_SECURITY_DROP_CAPABILITIES (1u << 1) /* Clears effective/permitted/inheritable/ambient; bounding set requires CAP_SETPCAP. */
+#define GS_SECURITY_DROP_CAPABILITIES (1u << 1) /* Clears effective/permitted/inheritable/ambient and drops the bounding set when CAP_SETPCAP is held (always true inside a fresh user namespace). */
 #define GS_SECURITY_RESTRICT_SYSCALLS (1u << 2) /* denylist, default ALLOW */
 #define GS_SECURITY_SECCOMP_ALLOWLIST_MINIMAL (1u << 3) /* default DENY */
 #define GS_SECURITY_SUPPORTED_MASK (GS_SECURITY_NO_NEW_PRIVS | GS_SECURITY_DROP_CAPABILITIES | GS_SECURITY_RESTRICT_SYSCALLS | GS_SECURITY_SECCOMP_ALLOWLIST_MINIMAL)

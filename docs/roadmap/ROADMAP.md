@@ -40,7 +40,7 @@
 - [ ] Limites de CPU/memória testados em cgroup v2 delegado.
 - [x] Primeira redução de capabilities, no_new_privs e seccomp denylist opt-in.
 - [x] Ampliar denylist seccomp para APIs modernas de montagem, io_uring, userfaultfd, perf e acesso a processos.
-- [x] Verificar CapEff=0, CapPrm=0, CapInh=0 e CapAmb=0 no teste de remoção de capabilities; a bounding set só é removida quando há CAP_SETPCAP.
+- [x] Verificar CapEff=0, CapPrm=0, CapInh=0 e CapAmb=0 no teste de remoção de capabilities; a bounding set é removida com CAP_SETPCAP, sempre presente num user namespace novo; CapBnd=0 provado em `tests/test_capabilities.sh`.
 - [x] Perfil seccomp allowlist mínimo experimental (ELF dinâmico básico) com política default-deny e teste de /bin/true.
 - [x] Aplicar a política no filho do workload depois do fork interno do PID supervisor, sem filtrar as syscalls necessárias ao init/reaper.
 - [x] Testar a fronteira de segurança do PID supervisor com allowlist fora de PID namespace; teste combinado com PID namespace permanece SKIP no CI atual.
