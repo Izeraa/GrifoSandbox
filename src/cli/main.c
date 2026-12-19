@@ -28,6 +28,8 @@
 #include <sys/stat.h>
 #include <errno.h>
 #include <dirent.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 
 static void print_usage(FILE *out)
 {
@@ -1036,6 +1038,149 @@ static int client_authenticated(const char *clients_path,
     return 0;
 }
 
+
+/* API local autenticada: socket Unix, uma requisição por conexão.
+   Linha: cliente<TAB>token<TAB>permissao<TAB>argv0<TAB>argv1...
+   Resposta: exit_code<TAB>stdout (sem quebra no meio do protocolo
+   para o primeiro degrau; stdout multilinha vai como está). */
+static int serve_command(int argc, char **argv)
+{
+    const char *socket_path = NULL;
+    const char *clients_path = NULL;
+    int server, i;
+    struct sockaddr_un address;
+    for (i = 2; i + 1 < argc; i += 2) {
+        if (strcmp(argv[i], "--socket") == 0) socket_path = argv[i + 1];
+        else if (strcmp(argv[i], "--clients") == 0) clients_path = argv[i + 1];
+        else return 2;
+    }
+    if (socket_path == NULL || clients_path == NULL)
+        return 2;
+    server = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (server < 0)
+        return 126;
+    memset(&address, 0, sizeof(address));
+    address.sun_family = AF_UNIX;
+    snprintf(address.sun_path, sizeof(address.sun_path), "%s", socket_path);
+    unlink(socket_path);
+    if (bind(server, (struct sockaddr *)&address, sizeof(address)) != 0 ||
+        listen(server, 8) != 0)
+        return 126;
+    printf("servindo em %s\n", socket_path);
+    fflush(stdout);
+    for (;;) {
+        int connection = accept(server, NULL, NULL);
+        char buffer[8192];
+        ssize_t amount;
+        char *fields[64];
+        int field_count = 0;
+        char *save = NULL;
+        char *token;
+        if (connection < 0)
+            continue;
+        amount = read(connection, buffer, sizeof(buffer) - 1);
+        if (amount <= 0) {
+            close(connection);
+            continue;
+        }
+        buffer[amount] = '\0';
+        buffer[strcspn(buffer, "\n")] = '\0';
+        for (token = strtok_r(buffer, "\t", &save);
+             token != NULL && field_count < 63;
+             token = strtok_r(NULL, "\t", &save))
+            fields[field_count++] = token;
+        fields[field_count] = NULL;
+        if (field_count < 4 ||
+            !client_authenticated(clients_path, fields[0], fields[1]) ||
+            strcmp(fields[2], "read") == 0) {
+            (void)!write(connection, "126\trecusado\n", 13);
+            close(connection);
+            continue;
+        }
+        {
+            gs_process_spec_t spec;
+            gs_process_result_t result;
+            gs_namespace_config_t namespaces = GS_NAMESPACE_CONFIG_INIT;
+            gs_security_config_t security = GS_SECURITY_CONFIG_INIT;
+            char header[64];
+            int header_len;
+            memset(&spec, 0, sizeof(spec));
+            memset(&result, 0, sizeof(result));
+            spec.argv = (const char *const *)(fields + 3);
+            spec.stdin_mode = GS_PROCESS_STDIN_DEV_NULL;
+            spec.stdin_fd = -1;
+            security.flags = GS_SECURITY_NO_NEW_PRIVS |
+                             GS_SECURITY_DROP_CAPABILITIES;
+            if (gs_process_run_with_security(&spec, NULL, &namespaces,
+                                             NULL, &security,
+                                             &result) != GS_PROCESS_OK) {
+                (void)!write(connection, "126\terro\n", 9);
+            } else {
+                header_len = snprintf(header, sizeof(header), "%d\t",
+                                      result.exit_code);
+                (void)!write(connection, header, (size_t)header_len);
+                if (result.stdout_size > 0)
+                    (void)!write(connection, result.stdout_data,
+                                 result.stdout_size);
+            }
+            gs_process_result_free(&result);
+        }
+        close(connection);
+    }
+}
+
+static int api_command(int argc, char **argv)
+{
+    const char *socket_path = NULL;
+    const char *client = NULL;
+    const char *token = NULL;
+    const char *permission = "execute";
+    int i, server;
+    struct sockaddr_un address;
+    char request[8192];
+    size_t used = 0;
+    char response[8192];
+    ssize_t amount;
+    for (i = 2; i < argc; i++) {
+        if (strcmp(argv[i], "--") == 0) { i++; break; }
+        if (i + 1 >= argc) return 2;
+        if (strcmp(argv[i], "--socket") == 0) socket_path = argv[++i];
+        else if (strcmp(argv[i], "--client") == 0) client = argv[++i];
+        else if (strcmp(argv[i], "--token") == 0) token = argv[++i];
+        else if (strcmp(argv[i], "--permission") == 0) permission = argv[++i];
+        else return 2;
+    }
+    if (socket_path == NULL || client == NULL || token == NULL || i >= argc)
+        return 2;
+    used += (size_t)snprintf(request + used, sizeof(request) - used,
+                             "%s\t%s\t%s", client, token, permission);
+    for (; i < argc; i++)
+        used += (size_t)snprintf(request + used, sizeof(request) - used,
+                                 "\t%s", argv[i]);
+    used += (size_t)snprintf(request + used, sizeof(request) - used, "\n");
+    server = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (server < 0)
+        return 126;
+    memset(&address, 0, sizeof(address));
+    address.sun_family = AF_UNIX;
+    snprintf(address.sun_path, sizeof(address.sun_path), "%s", socket_path);
+    if (connect(server, (struct sockaddr *)&address, sizeof(address)) != 0)
+        return 126;
+    (void)!write(server, request, used);
+    amount = read(server, response, sizeof(response) - 1);
+    close(server);
+    if (amount <= 0)
+        return 126;
+    response[amount] = '\0';
+    {
+        char *tab = strchr(response, '\t');
+        int exit_code = atoi(response);
+        if (tab != NULL)
+            fputs(tab + 1, stdout);
+        return exit_code;
+    }
+}
+
 int main(int argc, char **argv)
 {
     gs_runtime_t runtime = GS_RUNTIME_INITIALIZER;
@@ -1054,6 +1199,10 @@ int main(int argc, char **argv)
         return env_command(argc, argv);
     if (strcmp(argv[1], "distro") == 0)
         return distro_command(argc, argv);
+    if (strcmp(argv[1], "serve") == 0)
+        return serve_command(argc, argv);
+    if (strcmp(argv[1], "api") == 0)
+        return api_command(argc, argv);
     if (strcmp(argv[1], "client") == 0)
         return client_command(argc, argv);
     if (strcmp(argv[1], "journal") == 0)
