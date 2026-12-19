@@ -21,13 +21,17 @@
 
 #include "grifo_sandbox/core.h"
 #include "grifo_sandbox/process.h"
+#include <unistd.h>
 
 static void print_usage(FILE *out)
 {
     fprintf(out,
         "Grifo Sandbox %s\n"
         "Uso:\n"
-        "  grifo-sandbox run [--timeout MS] [--max-output BYTES] [--cwd DIR] -- comando [args...]\n"
+        "  grifo-sandbox run [--timeout MS] [--max-output BYTES] [--cwd DIR]\n"
+        "                    [--namespace mount,network,ipc,uts,pid] [--user-namespace]\n"
+        "                    [--security minimal|no-new-privs,drop-capabilities,seccomp-denylist,seccomp-allowlist]\n"
+        "                    [--json] -- comando [args...]\n"
         "  grifo-sandbox version\n"
         "  grifo-sandbox help\n"
         "\n"
@@ -50,11 +54,98 @@ static int parse_unsigned(const char *text, unsigned long *value)
     return 0;
 }
 
+
+static int parse_namespaces(const char *text, uint32_t *flags)
+{
+    static const struct { const char *name; uint32_t flag; } known[] = {
+        { "mount", GS_NAMESPACE_MOUNT },
+        { "network", GS_NAMESPACE_NETWORK },
+        { "ipc", GS_NAMESPACE_IPC },
+        { "uts", GS_NAMESPACE_UTS },
+        { "pid", GS_NAMESPACE_PID },
+    };
+    char buffer[128];
+    char *save = NULL;
+    char *token;
+    if (strlen(text) >= sizeof(buffer))
+        return -1;
+    strcpy(buffer, text);
+    for (token = strtok_r(buffer, ",", &save); token != NULL;
+         token = strtok_r(NULL, ",", &save)) {
+        size_t i;
+        int found = 0;
+        for (i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+            if (strcmp(token, known[i].name) == 0) {
+                *flags |= known[i].flag;
+                found = 1;
+            }
+        }
+        if (!found)
+            return -1;
+    }
+    return 0;
+}
+
+static int parse_security(const char *text, gs_security_config_t *config)
+{
+    static const struct { const char *name; uint32_t flag; } known[] = {
+        { "no-new-privs", GS_SECURITY_NO_NEW_PRIVS },
+        { "drop-capabilities", GS_SECURITY_DROP_CAPABILITIES },
+        { "seccomp-denylist", GS_SECURITY_RESTRICT_SYSCALLS },
+        { "seccomp-allowlist", GS_SECURITY_SECCOMP_ALLOWLIST_MINIMAL },
+    };
+    char buffer[256];
+    char *save = NULL;
+    char *token;
+    if (strcmp(text, "minimal") == 0)
+        return gs_security_profile_resolve(GS_SECURITY_PROFILE_MINIMAL, NULL, config) == GS_SECURITY_OK ? 0 : -1;
+    if (strlen(text) >= sizeof(buffer))
+        return -1;
+    strcpy(buffer, text);
+    config->flags = 0;
+    for (token = strtok_r(buffer, ",", &save); token != NULL;
+         token = strtok_r(NULL, ",", &save)) {
+        size_t i;
+        int found = 0;
+        for (i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+            if (strcmp(token, known[i].name) == 0) {
+                config->flags |= known[i].flag;
+                found = 1;
+            }
+        }
+        if (!found)
+            return -1;
+    }
+    return gs_security_config_validate(config) == GS_SECURITY_OK ? 0 : -1;
+}
+
+static void print_json_string(const char *data, size_t size)
+{
+    size_t i;
+    putchar('"');
+    for (i = 0; i < size; i++) {
+        unsigned char c = (unsigned char)data[i];
+        if (c == '"' || c == '\\')
+            printf("\\%c", c);
+        else if (c == '\n') printf("\\n");
+        else if (c == '\r') printf("\\r");
+        else if (c == '\t') printf("\\t");
+        else if (c < 0x20) printf("\\u%04x", c);
+        else putchar(c);
+    }
+    putchar('"');
+}
+
 static int command_run(int argc, char **argv)
 {
     unsigned long timeout_ms = 0;
     unsigned long max_output = 0;
     const char *cwd = NULL;
+    gs_namespace_config_t namespaces = GS_NAMESPACE_CONFIG_INIT;
+    gs_security_config_t security = GS_SECURITY_CONFIG_INIT;
+    gs_user_namespace_config_t user_namespace = GS_USER_NAMESPACE_CONFIG_INIT;
+    int use_user_namespace = 0;
+    int json = 0;
     int index = 0;
     gs_process_spec_t spec;
     gs_process_result_t result;
@@ -81,6 +172,24 @@ static int command_run(int argc, char **argv)
         } else if (strcmp(argv[index], "--cwd") == 0 && index + 1 < argc) {
             cwd = argv[index + 1];
             index += 2;
+        } else if (strcmp(argv[index], "--namespace") == 0 && index + 1 < argc) {
+            if (parse_namespaces(argv[index + 1], &namespaces.flags) != 0) {
+                fprintf(stderr, "grifo-sandbox: namespace inválido: %s\n", argv[index + 1]);
+                return 2;
+            }
+            index += 2;
+        } else if (strcmp(argv[index], "--user-namespace") == 0) {
+            use_user_namespace = 1;
+            index += 1;
+        } else if (strcmp(argv[index], "--security") == 0 && index + 1 < argc) {
+            if (parse_security(argv[index + 1], &security) != 0) {
+                fprintf(stderr, "grifo-sandbox: segurança inválida: %s\n", argv[index + 1]);
+                return 2;
+            }
+            index += 2;
+        } else if (strcmp(argv[index], "--json") == 0) {
+            json = 1;
+            index += 1;
         } else {
             fprintf(stderr, "grifo-sandbox: opção desconhecida: %s\n", argv[index]);
             print_usage(stderr);
@@ -103,17 +212,42 @@ static int command_run(int argc, char **argv)
     spec.stdin_fd = -1;
 
     memset(&result, 0, sizeof(result));
-    status = gs_process_run(&spec, &result);
+    if (namespaces.flags != 0 || security.flags != 0 || use_user_namespace) {
+        /* Isolamento pedido é obrigatório: se falhar, recusa.
+           Nunca degrada para execução sem isolamento. */
+        if (use_user_namespace) {
+            user_namespace.uid_outside = (uint32_t)getuid();
+            user_namespace.gid_outside = (uint32_t)getgid();
+        }
+        status = gs_process_run_with_security(
+            &spec, NULL, &namespaces,
+            use_user_namespace ? &user_namespace : NULL,
+            &security, &result);
+    } else {
+        status = gs_process_run(&spec, &result);
+    }
     if (status != GS_PROCESS_OK) {
         fprintf(stderr, "grifo-sandbox: %s\n", gs_process_status_string(status));
         gs_process_result_free(&result);
         return 126;
     }
 
-    if (result.stdout_size > 0)
-        fwrite(result.stdout_data, 1, result.stdout_size, stdout);
-    if (result.stderr_size > 0)
-        fwrite(result.stderr_data, 1, result.stderr_size, stderr);
+    if (json) {
+        printf("{\"exit_code\":%d,\"term_signal\":%d,\"timed_out\":%s,"
+               "\"output_truncated\":%s,\"stdout\":",
+               result.exit_code, result.term_signal,
+               result.timed_out ? "true" : "false",
+               result.output_truncated ? "true" : "false");
+        print_json_string(result.stdout_data, result.stdout_size);
+        printf(",\"stderr\":");
+        print_json_string(result.stderr_data, result.stderr_size);
+        printf("}\n");
+    } else {
+        if (result.stdout_size > 0)
+            fwrite(result.stdout_data, 1, result.stdout_size, stdout);
+        if (result.stderr_size > 0)
+            fwrite(result.stderr_data, 1, result.stderr_size, stderr);
+    }
     if (result.output_truncated)
         fprintf(stderr, "grifo-sandbox: saída truncada no limite de %lu bytes\n", max_output);
 

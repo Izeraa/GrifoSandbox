@@ -8,7 +8,10 @@ automação por scripts `.sh` e outros clientes confiarem no contrato.
 ```bash
 make            # gera build/libgrifosandbox.a e build/grifo-sandbox
 ./build/grifo-sandbox version
-./build/grifo-sandbox run [--timeout MS] [--max-output BYTES] [--cwd DIR] -- comando [args...]
+./build/grifo-sandbox run [--timeout MS] [--max-output BYTES] [--cwd DIR]
+                          [--namespace mount,network,ipc,uts,pid] [--user-namespace]
+                          [--security minimal|no-new-privs,drop-capabilities,seccomp-denylist,seccomp-allowlist]
+                          [--json] -- comando [args...]
 ```
 
 `run` executa o comando direto, sem shell implícito, captura stdout
@@ -27,8 +30,16 @@ grupo de processos, com timeout e limite de captura opcionais.
 
 ## Estado
 
-Primeiro degrau: `run`, `version` e `help` sobre `gs_process_run`,
-provado localmente (echo, timeout 124, código do comando). Ainda
-faltam: opções de namespaces/filesystem/security no CLI, saída
-estruturada (JSON) para automação, ambientes persistentes e o
-executável `.bin` a partir do mesmo ponto de entrada.
+`run`, `version` e `help` sobre a API pública. A pilha de isolamento
+é alcançável pelo CLI: `--namespace`, `--user-namespace` (mapeia o
+usuário atual para root dentro) e `--security` roteiam para
+`gs_process_run_with_security`. Isolamento pedido é obrigatório: se
+falhar, o CLI recusa — nunca degrada para execução sem isolamento.
+`--json` devolve envelope estruturado com `exit_code`, `term_signal`,
+`timed_out`, `output_truncated`, `stdout` e `stderr` escapados.
+
+Provado compilando e rodando: echo com JSON, namespace network+uts,
+perfil `minimal` sobre `/bin/true` e user namespace com `id`
+mostrando uid=0 dentro. Ainda faltam: filesystem/rootfs e cgroup no
+CLI, ambientes persistentes e o executável `.bin` a partir do mesmo
+ponto de entrada.
