@@ -22,6 +22,7 @@
 #include "grifo_sandbox/core.h"
 #include "grifo_sandbox/process.h"
 #include "grifo_sandbox/distribution.h"
+#include "grifo_sandbox/dependency.h"
 #include <unistd.h>
 #include <sys/stat.h>
 #include <errno.h>
@@ -45,6 +46,7 @@ static void print_usage(FILE *out)
         "  grifo-sandbox distro verify DIR\n"
         "  grifo-sandbox distro backup DIR BACKUP\n"
         "  grifo-sandbox distro restore BACKUP DIR\n"
+        "  grifo-sandbox deps check PROGRAMA\n"
         "  grifo-sandbox env create DIR\n"
         "  grifo-sandbox env remove DIR\n"
         "  grifo-sandbox doctor\n"
@@ -738,6 +740,30 @@ static int command_run(int argc, char **argv)
     return exit_code;
 }
 
+/* Gate de dependências: READY libera, qualquer outro estado recusa. */
+static int deps_command(int argc, char **argv)
+{
+    gs_dependency_manager_t manager = GS_DEPENDENCY_MANAGER_INIT;
+    gs_dependency_tree_result_t result;
+    const char *search[] = {"/usr/lib/x86_64-linux-gnu",
+                            "/lib/x86_64-linux-gnu", "/usr/lib", "/lib"};
+    if (argc != 4 || strcmp(argv[2], "check") != 0) {
+        fprintf(stderr, "uso: grifo-sandbox deps check PROGRAMA\n");
+        return 2;
+    }
+    if (gs_dependency_manager_open(&manager, ":memory:") != 0) {
+        fprintf(stderr, "grifo-sandbox: catálogo não abriu\n");
+        return 126;
+    }
+    (void)gs_dependency_gate(&manager, "PROGRAM", argv[3], argv[3],
+                             NULL, search, 4, &result);
+    printf("%s nodes=%zu unresolved=%zu incompatible=%zu\n",
+           gs_dependency_status_string(result.status), result.node_count,
+           result.unresolved_count, result.incompatible_count);
+    gs_dependency_manager_close(&manager);
+    return result.status == GS_DEP_READY ? 0 : 126;
+}
+
 int main(int argc, char **argv)
 {
     gs_runtime_t runtime = GS_RUNTIME_INITIALIZER;
@@ -756,6 +782,8 @@ int main(int argc, char **argv)
         return env_command(argc, argv);
     if (strcmp(argv[1], "distro") == 0)
         return distro_command(argc, argv);
+    if (strcmp(argv[1], "deps") == 0)
+        return deps_command(argc, argv);
     if (strcmp(argv[1], "run") == 0) {
         int exit_code;
         if (gs_runtime_init(&runtime) != GS_OK) {

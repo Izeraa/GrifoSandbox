@@ -170,6 +170,24 @@ int gs_dependency_build_tree_with_working_directory(
     size_t search_path_count,
     gs_dependency_tree_result_t *result);
 
+/*
+ * Execution gate: build the dependency tree and decide.
+ * READY only when every discovered dependency resolved to a
+ * compatible ELF and nothing is unresolved or incompatible.
+ * MISSING when something did not resolve, INCOMPATIBLE when a
+ * candidate exists but is not a compatible ELF, UNKNOWN when the
+ * analysis itself could not complete. Anything but READY must
+ * block execution that requires the gate.
+ */
+int gs_dependency_gate(gs_dependency_manager_t *manager,
+                       const char *consumer_kind,
+                       const char *consumer_id,
+                       const char *root_path,
+                       const char *working_directory,
+                       const char *const *search_paths,
+                       size_t search_path_count,
+                       gs_dependency_tree_result_t *result);
+
 /* Read persisted node and edge counts for a dependency graph. */
 int gs_dependency_tree_get_counts(gs_dependency_manager_t *manager,
                                   int64_t graph_id,

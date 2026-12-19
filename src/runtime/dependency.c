@@ -2167,6 +2167,34 @@ int gs_dependency_build_tree(
         search_paths, search_path_count, result);
 }
 
+int gs_dependency_gate(gs_dependency_manager_t *manager,
+                       const char *consumer_kind,
+                       const char *consumer_id,
+                       const char *root_path,
+                       const char *working_directory,
+                       const char *const *search_paths,
+                       size_t search_path_count,
+                       gs_dependency_tree_result_t *result)
+{
+    if (gs_dependency_build_tree_with_working_directory(
+            manager, consumer_kind, consumer_id, root_path,
+            working_directory, search_paths, search_path_count,
+            result) != 0) {
+        if (result != NULL) result->status = GS_DEP_UNKNOWN;
+        return -1;
+    }
+    if (result->incompatible_count > 0) {
+        result->status = GS_DEP_INCOMPATIBLE;
+    } else if (result->unresolved_count > 0) {
+        result->status = GS_DEP_MISSING;
+    } else if (result->node_count > 0) {
+        result->status = GS_DEP_READY;
+    } else {
+        result->status = GS_DEP_UNKNOWN;
+    }
+    return 0;
+}
+
 int gs_dependency_tree_get_counts(gs_dependency_manager_t *manager,
                                   int64_t graph_id,
                                   int64_t *node_count,
