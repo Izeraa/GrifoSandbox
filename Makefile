@@ -4,6 +4,7 @@ CFLAGS ?= -std=c11 -Wall -Wextra -Wpedantic -Werror -O2
 CPPFLAGS ?= -Iinclude
 BUILD_DIR := build
 LIB := $(BUILD_DIR)/libgrifosandbox.a
+CLI := $(BUILD_DIR)/grifo-sandbox
 TEST_CORE := $(BUILD_DIR)/test_core
 TEST_PROCESS := $(BUILD_DIR)/test_process
 TEST_PROCFS_HELPER := $(BUILD_DIR)/test_procfs_helper
@@ -62,7 +63,7 @@ OBJECTS := $(BUILD_DIR)/runtime.o $(BUILD_DIR)/process.o $(BUILD_DIR)/resource.o
 
 .PHONY: all clean test
 
-all: $(LIB)
+all: $(LIB) $(CLI)
 
 $(BUILD_DIR):
 	mkdir -p $@
@@ -99,6 +100,12 @@ $(BUILD_DIR)/dependency.o: src/runtime/dependency.c include/grifo_sandbox/depend
 
 $(LIB): $(OBJECTS)
 	$(AR) rcs $@ $^
+
+# CLI oficial (Etapa 3): cliente da API pública, sem lógica duplicada.
+# Não liga dependency.o: o CLI de execução não precisa do catálogo SQLite.
+CLI_OBJECTS := $(filter-out $(BUILD_DIR)/dependency.o,$(OBJECTS))
+$(CLI): src/cli/main.c $(CLI_OBJECTS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(CLI_OBJECTS) -o $@
 
 $(TEST_CORE): tests/test_core.c $(LIB) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -o $@

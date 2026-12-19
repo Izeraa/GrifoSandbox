@@ -1,0 +1,157 @@
+/*
+ * Grifo Sandbox CLI: cliente oficial da API/runtime (Etapa 3 do roadmap).
+ *
+ * O CLI não duplica lógica do núcleo: ele traduz argumentos para a
+ * API pública (gs_process_run) e traduz o resultado para códigos de
+ * saída estruturados, para automação por scripts .sh e outros
+ * clientes poderem confiar no contrato.
+ *
+ * Códigos de saída:
+ *   0..125  código de saída do comando executado
+ *   124     timeout (mesma convenção do coreutils timeout)
+ *   126     comando encontrado mas não executável / erro do runtime
+ *   127     comando não encontrado
+ *   128+N   comando morto pelo sinal N
+ *   2       uso errado do CLI
+ */
+#define _POSIX_C_SOURCE 200809L
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "grifo_sandbox/core.h"
+#include "grifo_sandbox/process.h"
+
+static void print_usage(FILE *out)
+{
+    fprintf(out,
+        "Grifo Sandbox %s\n"
+        "Uso:\n"
+        "  grifo-sandbox run [--timeout MS] [--max-output BYTES] [--cwd DIR] -- comando [args...]\n"
+        "  grifo-sandbox version\n"
+        "  grifo-sandbox help\n"
+        "\n"
+        "run executa o comando direto (sem shell), captura stdout e stderr\n"
+        "separados e devolve o código de saída do comando. Timeout devolve\n"
+        "124; comando morto por sinal devolve 128+sinal.\n",
+        gs_version_string());
+}
+
+static int parse_unsigned(const char *text, unsigned long *value)
+{
+    char *end = NULL;
+    unsigned long parsed;
+    if (text == NULL || *text == '\0')
+        return -1;
+    parsed = strtoul(text, &end, 10);
+    if (end == text || *end != '\0')
+        return -1;
+    *value = parsed;
+    return 0;
+}
+
+static int command_run(int argc, char **argv)
+{
+    unsigned long timeout_ms = 0;
+    unsigned long max_output = 0;
+    const char *cwd = NULL;
+    int index = 0;
+    gs_process_spec_t spec;
+    gs_process_result_t result;
+    gs_process_status_t status;
+    int exit_code;
+
+    while (index < argc) {
+        if (strcmp(argv[index], "--") == 0) {
+            index++;
+            break;
+        }
+        if (strcmp(argv[index], "--timeout") == 0 && index + 1 < argc) {
+            if (parse_unsigned(argv[index + 1], &timeout_ms) != 0) {
+                fprintf(stderr, "grifo-sandbox: --timeout precisa de milissegundos\n");
+                return 2;
+            }
+            index += 2;
+        } else if (strcmp(argv[index], "--max-output") == 0 && index + 1 < argc) {
+            if (parse_unsigned(argv[index + 1], &max_output) != 0) {
+                fprintf(stderr, "grifo-sandbox: --max-output precisa de bytes\n");
+                return 2;
+            }
+            index += 2;
+        } else if (strcmp(argv[index], "--cwd") == 0 && index + 1 < argc) {
+            cwd = argv[index + 1];
+            index += 2;
+        } else {
+            fprintf(stderr, "grifo-sandbox: opção desconhecida: %s\n", argv[index]);
+            print_usage(stderr);
+            return 2;
+        }
+    }
+    if (index >= argc) {
+        fprintf(stderr, "grifo-sandbox: run precisa de um comando depois de --\n");
+        print_usage(stderr);
+        return 2;
+    }
+
+    memset(&spec, 0, sizeof(spec));
+    spec.argv = (const char *const *)(argv + index);
+    spec.working_directory = cwd;
+    spec.timeout_ms = (unsigned int)timeout_ms;
+    spec.max_output_bytes = (size_t)max_output;
+    spec.envp = NULL;
+    spec.stdin_mode = GS_PROCESS_STDIN_INHERIT;
+    spec.stdin_fd = -1;
+
+    memset(&result, 0, sizeof(result));
+    status = gs_process_run(&spec, &result);
+    if (status != GS_PROCESS_OK) {
+        fprintf(stderr, "grifo-sandbox: %s\n", gs_process_status_string(status));
+        gs_process_result_free(&result);
+        return 126;
+    }
+
+    if (result.stdout_size > 0)
+        fwrite(result.stdout_data, 1, result.stdout_size, stdout);
+    if (result.stderr_size > 0)
+        fwrite(result.stderr_data, 1, result.stderr_size, stderr);
+    if (result.output_truncated)
+        fprintf(stderr, "grifo-sandbox: saída truncada no limite de %lu bytes\n", max_output);
+
+    if (result.timed_out)
+        exit_code = 124;
+    else if (result.term_signal > 0)
+        exit_code = 128 + result.term_signal;
+    else
+        exit_code = result.exit_code;
+
+    gs_process_result_free(&result);
+    return exit_code;
+}
+
+int main(int argc, char **argv)
+{
+    gs_runtime_t runtime = GS_RUNTIME_INITIALIZER;
+
+    if (argc < 2 || strcmp(argv[1], "help") == 0 || strcmp(argv[1], "--help") == 0) {
+        print_usage(stdout);
+        return argc < 2 ? 2 : 0;
+    }
+    if (strcmp(argv[1], "version") == 0 || strcmp(argv[1], "--version") == 0) {
+        printf("grifo-sandbox %s\n", gs_version_string());
+        return 0;
+    }
+    if (strcmp(argv[1], "run") == 0) {
+        int exit_code;
+        if (gs_runtime_init(&runtime) != GS_OK) {
+            fprintf(stderr, "grifo-sandbox: runtime não inicializou\n");
+            return 126;
+        }
+        exit_code = command_run(argc - 2, argv + 2);
+        (void)gs_runtime_shutdown(&runtime);
+        return exit_code;
+    }
+
+    fprintf(stderr, "grifo-sandbox: comando desconhecido: %s\n", argv[1]);
+    print_usage(stderr);
+    return 2;
+}
