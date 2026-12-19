@@ -32,7 +32,7 @@ static void print_usage(FILE *out)
         "  grifo-sandbox run [--timeout MS] [--max-output BYTES] [--cwd DIR]\n"
         "                    [--namespace mount,network,ipc,uts,pid] [--user-namespace]\n"
         "                    [--security minimal|no-new-privs,drop-capabilities,seccomp-denylist,seccomp-allowlist]\n"
-        "                    [--rootfs DIR] [--bind ORIGEM:DESTINO[:rw]] [--tmpfs DESTINO:BYTES] [--mount-proc]\n"
+        "                    [--rootfs DIR] [--distro DIR] [--bind ORIGEM:DESTINO[:rw]] [--tmpfs DESTINO:BYTES] [--mount-proc]\n"
         "                    [--cgroup-root DIR] [--memory-max BYTES] [--cpu-quota-us US]\n"
         "                    [--json] [--inherit-env] [--inherit-stdin] [--env NOME=valor] -- comando [args...]\n"
         "  grifo-sandbox distro register DIR NOME VERSAO ENTRADA [process|debian]\n"
@@ -242,6 +242,8 @@ static int command_run(int argc, char **argv)
     const char *extra_env[64];
     size_t extra_env_count = 0;
     const char *rootfs = NULL;
+    const char *distro = NULL;
+    static char distro_entry[256];
     gs_filesystem_mount_t mounts[64];
     size_t mount_count = 0;
     int mount_proc = 0;
@@ -305,6 +307,9 @@ static int command_run(int argc, char **argv)
         } else if (strcmp(argv[index], "--rootfs") == 0 && index + 1 < argc) {
             rootfs = argv[index + 1];
             index += 2;
+        } else if (strcmp(argv[index], "--distro") == 0 && index + 1 < argc) {
+            distro = argv[index + 1];
+            index += 2;
         } else if (strcmp(argv[index], "--bind") == 0 && index + 1 < argc) {
             char *spec_text = argv[index + 1];
             char *colon = strchr(spec_text, ':');
@@ -367,14 +372,42 @@ static int command_run(int argc, char **argv)
             return 2;
         }
     }
-    if (index >= argc) {
+    if (distro != NULL) {
+        /* Distribuição só executa verificada: manifesto e hash da
+           entrada conferem antes de qualquer processo nascer. */
+        gs_distribution_info_t info;
+        if (gs_distribution_verify(distro) != GS_DISTRIBUTION_OK ||
+            gs_distribution_inspect(distro, &info) != GS_DISTRIBUTION_OK) {
+            fprintf(stderr, "grifo-sandbox: distribuicao recusada: %s\n", distro);
+            return 126;
+        }
+        rootfs = distro;
+        snprintf(distro_entry, sizeof(distro_entry), "/%s", info.entry);
+    }
+    if (index >= argc && distro == NULL) {
         fprintf(stderr, "grifo-sandbox: run precisa de um comando depois de --\n");
         print_usage(stderr);
         return 2;
     }
 
     memset(&spec, 0, sizeof(spec));
-    spec.argv = (const char *const *)(argv + index);
+    if (distro != NULL && index >= argc) {
+        static const char *entry_argv[2];
+        entry_argv[0] = distro_entry;
+        entry_argv[1] = NULL;
+        spec.argv = entry_argv;
+    } else if (distro != NULL && argv[index][0] != '/') {
+        /* Com distro, argumentos depois de -- são argumentos da entrada. */
+        static const char *entry_argv[128];
+        size_t count = 0;
+        entry_argv[count++] = distro_entry;
+        while (index < argc && count < 127)
+            entry_argv[count++] = argv[index++];
+        entry_argv[count] = NULL;
+        spec.argv = entry_argv;
+    } else {
+        spec.argv = (const char *const *)(argv + index);
+    }
     spec.working_directory = cwd;
     spec.timeout_ms = (unsigned int)timeout_ms;
     spec.max_output_bytes = (size_t)max_output;

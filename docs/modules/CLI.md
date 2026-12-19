@@ -63,3 +63,11 @@ O `run` nasce seguro, sem herança silenciosa:
 Herança é opt-in nomeado: `--inherit-env`, `--inherit-stdin`, e
 variáveis individuais com `--env NOME=valor`. `--security` explícito
 substitui o padrão de security, nunca o enfraquece em silêncio.
+
+
+`run --distro DIR` executa a entrada de uma distribuição registrada:
+verifica manifesto e SHA-256 antes de qualquer processo nascer
+(adulterada, recusa com 126), usa o diretório como rootfs e trata os
+argumentos depois de `--` como argumentos da entrada. Provado com
+user namespace + pivot executando de dentro da distribuição e recusa
+após adulterar um byte.
