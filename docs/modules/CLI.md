@@ -78,3 +78,9 @@ mesmo ponto de entrada, com ligação estática: roda dentro de um
 rootfs/distribuição sem depender do loader do host. Provado
 registrando o próprio `.bin` como distribuição e executando
 `run --distro` com `version` de dentro da raiz nova.
+
+
+Ambiente persistente: `grifo-sandbox env create DIR` cria `DIR/rootfs`
+sem apagar o que existe; `run --environment DIR` executa com esse
+rootfs. Provado: primeira chamada gravou `/memoria.txt` dentro do
+ambiente, segunda chamada leu o mesmo arquivo.

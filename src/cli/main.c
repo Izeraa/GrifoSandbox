@@ -23,6 +23,8 @@
 #include "grifo_sandbox/process.h"
 #include "grifo_sandbox/distribution.h"
 #include <unistd.h>
+#include <sys/stat.h>
+#include <errno.h>
 
 static void print_usage(FILE *out)
 {
@@ -40,6 +42,8 @@ static void print_usage(FILE *out)
         "  grifo-sandbox distro verify DIR\n"
         "  grifo-sandbox distro backup DIR BACKUP\n"
         "  grifo-sandbox distro restore BACKUP DIR\n"
+        "  grifo-sandbox env create DIR\n"
+        "  grifo-sandbox run --environment DIR -- comando [args...]\n"
         "\n"
         "Padrão seguro: ambiente filtrado (PATH, LANG, LC_ALL, TZ), stdin em\n"
         "/dev/null, no_new_privs e capabilities removidas. Herança só com\n"
@@ -227,6 +231,36 @@ static int distro_command(int argc, char **argv)
     return 2;
 }
 
+static int env_command(int argc, char **argv)
+{
+    /* Ambiente persistente: diretório com rootfs/ próprio que
+       sobrevive entre chamadas. Criar nunca apaga o que existe. */
+    char rootfs[1024];
+    char marker[1024];
+    FILE *file;
+    if (argc < 4 || strcmp(argv[2], "create") != 0) {
+        print_usage(stderr);
+        return 2;
+    }
+    if (mkdir(argv[3], 0755) != 0 && errno != EEXIST) {
+        fprintf(stderr, "grifo-sandbox: ambiente recusado: %s\n", argv[3]);
+        return 126;
+    }
+    snprintf(rootfs, sizeof(rootfs), "%s/rootfs", argv[3]);
+    if (mkdir(rootfs, 0755) != 0 && errno != EEXIST) {
+        fprintf(stderr, "grifo-sandbox: ambiente recusado: %s\n", argv[3]);
+        return 126;
+    }
+    snprintf(marker, sizeof(marker), "%s/grifo-environment.txt", argv[3]);
+    file = fopen(marker, "wx");
+    if (file != NULL) {
+        fprintf(file, "kind=environment\nrootfs=rootfs\n");
+        fclose(file);
+    }
+    printf("ambiente ok: %s\n", argv[3]);
+    return 0;
+}
+
 static int command_run(int argc, char **argv)
 {
     unsigned long timeout_ms = 0;
@@ -243,6 +277,7 @@ static int command_run(int argc, char **argv)
     size_t extra_env_count = 0;
     const char *rootfs = NULL;
     const char *distro = NULL;
+    static char environment_rootfs[1024];
     static char distro_entry[256];
     gs_filesystem_mount_t mounts[64];
     size_t mount_count = 0;
@@ -309,6 +344,11 @@ static int command_run(int argc, char **argv)
             index += 2;
         } else if (strcmp(argv[index], "--distro") == 0 && index + 1 < argc) {
             distro = argv[index + 1];
+            index += 2;
+        } else if (strcmp(argv[index], "--environment") == 0 && index + 1 < argc) {
+            snprintf(environment_rootfs, sizeof(environment_rootfs),
+                     "%s/rootfs", argv[index + 1]);
+            rootfs = environment_rootfs;
             index += 2;
         } else if (strcmp(argv[index], "--bind") == 0 && index + 1 < argc) {
             char *spec_text = argv[index + 1];
@@ -545,6 +585,8 @@ int main(int argc, char **argv)
         printf("grifo-sandbox %s\n", gs_version_string());
         return 0;
     }
+    if (strcmp(argv[1], "env") == 0)
+        return env_command(argc, argv);
     if (strcmp(argv[1], "distro") == 0)
         return distro_command(argc, argv);
     if (strcmp(argv[1], "run") == 0) {

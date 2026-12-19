@@ -58,7 +58,7 @@
 - [x] Definir saída estruturada para automação, códigos de saída e contrato de erros: códigos de saída definidos no CLI (124 timeout, 128+sinal, 2 uso) e envelope JSON de resultado no `run --json` com `schema_version` e schema formal em `docs/schema/run-result.schema.json`.
 - [x] Testar equivalência de comportamento entre chamada direta, `.sh` e binário nativo: `tests/test_sh_equivalence.sh` compara envelope JSON e código de saída dos três caminhos.
 - [ ] API local autenticada/autorizada.
-- [ ] Ambientes que sobrevivem entre chamadas.
+- [~] Ambientes que sobrevivem entre chamadas: `env create DIR` + `run --environment DIR` com rootfs persistente provado entre duas chamadas; ciclo de vida completo e limpeza ainda pendentes.
 - [ ] Filesystem temporário com limites.
 - [ ] Gestão de ciclo de vida e limpeza após falhas.
 
