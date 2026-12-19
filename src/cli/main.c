@@ -188,6 +188,251 @@ static void distro_print(const char *directory,
            directory);
 }
 
+/* Pacote zip da falsa distro: a pasta guardada em zip é a cópia
+   limpa; extraiu de novo, está novo. ZIP sem compressão (stored),
+   escrito e lido aqui mesmo, sem depender de ferramenta do host. */
+static uint32_t zip_crc32(const unsigned char *data, size_t size)
+{
+    uint32_t crc = 0xFFFFFFFFu;
+    size_t i;
+    int bit;
+    for (i = 0; i < size; i++) {
+        crc ^= data[i];
+        for (bit = 0; bit < 8; bit++)
+            crc = (crc >> 1) ^ (0xEDB88320u & (uint32_t)-(int32_t)(crc & 1u));
+    }
+    return crc ^ 0xFFFFFFFFu;
+}
+
+static void zip_write16(FILE *file, uint16_t value)
+{
+    unsigned char bytes[2] = { (unsigned char)value,
+                               (unsigned char)(value >> 8) };
+    (void)!fwrite(bytes, 1, 2, file);
+}
+
+static void zip_write32(FILE *file, uint32_t value)
+{
+    unsigned char bytes[4] = { (unsigned char)value,
+                               (unsigned char)(value >> 8),
+                               (unsigned char)(value >> 16),
+                               (unsigned char)(value >> 24) };
+    (void)!fwrite(bytes, 1, 4, file);
+}
+
+struct zip_entry {
+    char name[512];
+    uint32_t crc;
+    uint32_t size;
+    uint32_t offset;
+    uint32_t mode;
+};
+
+static struct zip_entry zip_entries[4096];
+static int zip_entry_count;
+
+static int zip_pack_tree(FILE *zip, const char *root, const char *relative)
+{
+    char path[1024];
+    DIR *dir;
+    struct dirent *entry;
+    snprintf(path, sizeof(path), "%s%s%s", root,
+             relative[0] ? "/" : "", relative);
+    dir = opendir(path);
+    if (dir == NULL)
+        return -1;
+    while ((entry = readdir(dir)) != NULL) {
+        char child_rel[512], child_path[1024];
+        struct stat st;
+        if (strcmp(entry->d_name, ".") == 0 ||
+            strcmp(entry->d_name, "..") == 0)
+            continue;
+        snprintf(child_rel, sizeof(child_rel), "%s%s%s", relative,
+                 relative[0] ? "/" : "", entry->d_name);
+        snprintf(child_path, sizeof(child_path), "%s/%s", root, child_rel);
+        if (lstat(child_path, &st) != 0) {
+            closedir(dir);
+            return -1;
+        }
+        if (S_ISDIR(st.st_mode)) {
+            if (zip_pack_tree(zip, root, child_rel) != 0) {
+                closedir(dir);
+                return -1;
+            }
+        } else if (S_ISREG(st.st_mode)) {
+            FILE *input = fopen(child_path, "rb");
+            unsigned char *data;
+            long size;
+            struct zip_entry *record;
+            if (input == NULL || zip_entry_count >= 4096) {
+                closedir(dir);
+                return -1;
+            }
+            fseek(input, 0, SEEK_END);
+            size = ftell(input);
+            fseek(input, 0, SEEK_SET);
+            data = malloc(size > 0 ? (size_t)size : 1);
+            if (data == NULL ||
+                (size > 0 && fread(data, 1, (size_t)size, input) != (size_t)size)) {
+                fclose(input);
+                closedir(dir);
+                return -1;
+            }
+            fclose(input);
+            record = &zip_entries[zip_entry_count++];
+            snprintf(record->name, sizeof(record->name), "%s", child_rel);
+            record->crc = zip_crc32(data, (size_t)size);
+            record->size = (uint32_t)size;
+            record->offset = (uint32_t)ftell(zip);
+            record->mode = (uint32_t)(st.st_mode & 0777);
+            zip_write32(zip, 0x04034b50u);
+            zip_write16(zip, 20);
+            zip_write16(zip, 0);
+            zip_write16(zip, 0);
+            zip_write16(zip, 0);
+            zip_write16(zip, 0);
+            zip_write32(zip, record->crc);
+            zip_write32(zip, record->size);
+            zip_write32(zip, record->size);
+            zip_write16(zip, (uint16_t)strlen(record->name));
+            zip_write16(zip, 0);
+            (void)!fwrite(record->name, 1, strlen(record->name), zip);
+            if (size > 0)
+                (void)!fwrite(data, 1, (size_t)size, zip);
+            free(data);
+        }
+    }
+    closedir(dir);
+    return 0;
+}
+
+static int distro_pack(const char *directory, const char *zip_path)
+{
+    FILE *zip;
+    long central_start;
+    int i;
+    if (gs_distribution_verify(directory) != GS_DISTRIBUTION_OK)
+        return 126;
+    zip = fopen(zip_path, "wb");
+    if (zip == NULL)
+        return 126;
+    zip_entry_count = 0;
+    if (zip_pack_tree(zip, directory, "") != 0) {
+        fclose(zip);
+        return 126;
+    }
+    central_start = ftell(zip);
+    for (i = 0; i < zip_entry_count; i++) {
+        struct zip_entry *record = &zip_entries[i];
+        zip_write32(zip, 0x02014b50u);
+        zip_write16(zip, 20);
+        zip_write16(zip, 20);
+        zip_write16(zip, 0);
+        zip_write16(zip, 0);
+        zip_write16(zip, 0);
+        zip_write16(zip, 0);
+        zip_write32(zip, record->crc);
+        zip_write32(zip, record->size);
+        zip_write32(zip, record->size);
+        zip_write16(zip, (uint16_t)strlen(record->name));
+        zip_write16(zip, 0);
+        zip_write16(zip, 0);
+        zip_write16(zip, 0);
+        zip_write16(zip, 0);
+        zip_write32(zip, record->mode << 16);
+        zip_write32(zip, record->offset);
+        (void)!fwrite(record->name, 1, strlen(record->name), zip);
+    }
+    {
+        long central_size = ftell(zip) - central_start;
+        zip_write32(zip, 0x06054b50u);
+    zip_write16(zip, 0);
+    zip_write16(zip, 0);
+    zip_write16(zip, (uint16_t)zip_entry_count);
+    zip_write16(zip, (uint16_t)zip_entry_count);
+    zip_write32(zip, (uint32_t)central_size);
+    zip_write32(zip, (uint32_t)central_start);
+    zip_write16(zip, 0);
+    }
+    fclose(zip);
+    printf("pacote ok: %s (%d arquivos)\n", zip_path, zip_entry_count);
+    return 0;
+}
+
+static uint16_t zip_read16(const unsigned char *p)
+{
+    return (uint16_t)(p[0] | (p[1] << 8));
+}
+
+static uint32_t zip_read32(const unsigned char *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static int distro_unpack(const char *zip_path, const char *directory)
+{
+    FILE *zip = fopen(zip_path, "rb");
+    unsigned char *data;
+    long size;
+    size_t offset = 0;
+    if (zip == NULL)
+        return 126;
+    fseek(zip, 0, SEEK_END);
+    size = ftell(zip);
+    fseek(zip, 0, SEEK_SET);
+    data = malloc(size > 0 ? (size_t)size : 1);
+    if (data == NULL || fread(data, 1, (size_t)size, zip) != (size_t)size) {
+        fclose(zip);
+        return 126;
+    }
+    fclose(zip);
+    mkdir(directory, 0755);
+    while (offset + 30 <= (size_t)size &&
+           zip_read32(data + offset) == 0x04034b50u) {
+        uint16_t name_len = zip_read16(data + offset + 26);
+        uint16_t extra_len = zip_read16(data + offset + 28);
+        uint32_t file_size = zip_read32(data + offset + 18);
+        uint32_t crc = zip_read32(data + offset + 14);
+        char name[512], path[1024];
+        const unsigned char *content;
+        FILE *output;
+        char *slash;
+        if (name_len >= sizeof(name))
+            return 126;
+        memcpy(name, data + offset + 30, name_len);
+        name[name_len] = '\0';
+        if (strstr(name, "..") != NULL || name[0] == '/')
+            return 126;
+        content = data + offset + 30 + name_len + extra_len;
+        if (zip_crc32(content, file_size) != crc)
+            return 126;
+        snprintf(path, sizeof(path), "%s/%s", directory, name);
+        for (slash = path + strlen(directory) + 1; *slash; slash++) {
+            if (*slash == '/') {
+                *slash = '\0';
+                mkdir(path, 0755);
+                *slash = '/';
+            }
+        }
+        output = fopen(path, "wb");
+        if (output == NULL)
+            return 126;
+        if (file_size > 0)
+            (void)!fwrite(content, 1, file_size, output);
+        fclose(output);
+        chmod(path, 0755);
+        offset += 30 + name_len + extra_len + file_size;
+    }
+    free(data);
+    if (gs_distribution_verify(directory) != GS_DISTRIBUTION_OK) {
+        fprintf(stderr, "grifo-sandbox: pacote recusado apos extrair\n");
+        return 126;
+    }
+    printf("extraido novo: %s\n", directory);
+    return 0;
+}
+
 static int distro_command(int argc, char **argv)
 {
     if (argc >= 7 && strcmp(argv[2], "register") == 0) {
@@ -285,6 +530,10 @@ static int distro_command(int argc, char **argv)
         printf("integridade ok: %s\n", argv[3]);
         return 0;
     }
+    if (argc >= 5 && strcmp(argv[2], "pack") == 0)
+        return distro_pack(argv[3], argv[4]);
+    if (argc >= 5 && strcmp(argv[2], "unpack") == 0)
+        return distro_unpack(argv[3], argv[4]);
     if (argc >= 5 && strcmp(argv[2], "backup") == 0) {
         gs_distribution_status_t status =
             gs_distribution_backup(argv[3], argv[4]);
