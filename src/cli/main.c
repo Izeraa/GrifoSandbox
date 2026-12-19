@@ -1138,6 +1138,75 @@ static int journal_command(int argc, char **argv)
     return 0;
 }
 
+
+/* Terminal para humanos: mesma base, outra boca. O humano escolhe a
+   ferramenta pelo nome e digita; cada linha passa pelo mesmo caminho
+   de validação do run (catálogo, verificação, isolamento). */
+static int terminal_command(int argc, char **argv)
+{
+    const char *catalog_path = NULL;
+    char tool[128] = "";
+    char line[4096];
+    int i;
+    for (i = 2; i + 1 < argc; i += 2) {
+        if (strcmp(argv[i], "--catalog") == 0) catalog_path = argv[i + 1];
+        else if (strcmp(argv[i], "--tool") == 0)
+            snprintf(tool, sizeof(tool), "%s", argv[i + 1]);
+        else return 2;
+    }
+    if (catalog_path == NULL)
+        return 2;
+    printf("Grifo terminal. Comandos: tools, use FERRAMENTA, exit.\n");
+    printf("Sem ferramenta escolhida, a linha roda no host controlado.\n");
+    for (;;) {
+        char *words[64];
+        int word_count = 0;
+        char *save = NULL;
+        char *word;
+        printf("grifo%s%s> ", tool[0] ? ":" : "", tool);
+        fflush(stdout);
+        if (fgets(line, sizeof(line), stdin) == NULL)
+            break;
+        line[strcspn(line, "\n")] = '\0';
+        for (word = strtok_r(line, " \t", &save);
+             word != NULL && word_count < 63;
+             word = strtok_r(NULL, " \t", &save))
+            words[word_count++] = word;
+        if (word_count == 0)
+            continue;
+        if (strcmp(words[0], "exit") == 0 || strcmp(words[0], "quit") == 0)
+            break;
+        if (strcmp(words[0], "tools") == 0) {
+            char *args[] = { "grifo-sandbox", "distro", "catalog-list",
+                             (char *)catalog_path, NULL };
+            distro_command(4, args);
+            continue;
+        }
+        if (strcmp(words[0], "use") == 0 && word_count >= 2) {
+            snprintf(tool, sizeof(tool), "%s", words[1]);
+            printf("ferramenta: %s\n", tool);
+            continue;
+        }
+        {
+            char *args[80];
+            int n = 0;
+            if (tool[0] != '\0') {
+                args[n++] = "--user-namespace";
+                args[n++] = "--catalog";
+                args[n++] = (char *)catalog_path;
+                args[n++] = "--tool";
+                args[n++] = tool;
+            }
+            args[n++] = "--";
+            for (i = 0; i < word_count; i++)
+                args[n++] = words[i];
+            args[n] = NULL;
+            command_run(n, args);
+        }
+    }
+    return 0;
+}
+
 /* Gate de dependências: READY libera, qualquer outro estado recusa. */
 static int deps_command(int argc, char **argv)
 {
@@ -1382,6 +1451,8 @@ int main(int argc, char **argv)
         return env_command(argc, argv);
     if (strcmp(argv[1], "distro") == 0)
         return distro_command(argc, argv);
+    if (strcmp(argv[1], "terminal") == 0)
+        return terminal_command(argc, argv);
     if (strcmp(argv[1], "serve") == 0)
         return serve_command(argc, argv);
     if (strcmp(argv[1], "api") == 0)
