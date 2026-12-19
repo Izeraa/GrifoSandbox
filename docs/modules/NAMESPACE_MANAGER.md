@@ -1,6 +1,6 @@
 # Namespace Manager
 
-**Estado:** implementação inicial Linux; mount, network, IPC e UTS disponíveis. User Namespace Manager inicial implementado e integrado ao Process Manager; PID namespace ainda não implementado.
+**Estado:** implementação inicial Linux; mount, network, IPC, UTS e PID disponíveis. User Namespace Manager implementado e integrado ao Process Manager e validado no CI Ubuntu; PID namespace integrado ao Process Hive (PID 1 supervisor/reaper), com prova privilegiada ainda em SKIP no CI atual.
 
 ## Responsabilidade
 

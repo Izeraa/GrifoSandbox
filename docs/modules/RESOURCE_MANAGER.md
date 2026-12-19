@@ -56,7 +56,7 @@ O módulo usa operações relativas a descritores de diretório e rejeita nomes 
 - A associação prévia ao `exec` está implementada na API integrada, mas precisa de teste de integração em cgroup v2 delegado.
 - Não é, isoladamente, uma fronteira de segurança.
 
-Ainda faltam isolamento de filesystem, namespaces, redução de privilégios e seccomp. Não executar workloads não confiáveis até que essas camadas sejam implementadas e validadas.
+Filesystem, namespaces, redução de privilégios e seccomp existem como módulos próprios; o que falta é a prova privilegiada positiva de cada camada e do conjunto. Não executar workloads não confiáveis até essa validação.
 
 ## Testes
 

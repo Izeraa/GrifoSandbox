@@ -34,9 +34,9 @@ Os caminhos relativos aceitos não podem conter componentes vazios, `.` ou `..`.
 
 ## Limites de segurança
 
-A resolução por descritores evita seguir symlinks nos componentes percorridos e mantém referência aos diretórios abertos. Isso reduz traversal e substituição de caminho por symlink, mas ainda não implementa uma operação de mount. Também não oferece uma transação completa contra renomeações concorrentes feitas por processos com permissão para modificar a árvore. O diretório de sessão deve ser privado ao Sandbox durante a preparação.
+A resolução por descritores evita seguir symlinks nos componentes percorridos e mantém referência aos diretórios abertos. Isso reduz traversal e substituição de caminho por symlink; a operação de mount em si é aplicada na preparação do filho, antes do exec. Também não oferece uma transação completa contra renomeações concorrentes feitas por processos com permissão para modificar a árvore. O diretório de sessão deve ser privado ao Sandbox durante a preparação.
 
-A aplicação dos mounts e a troca de raiz dependem de um mount namespace privado. A troca usa novamente o caminho `rootfs_path` depois do bind recursivo; o diretório de sessão e seus ancestrais precisam permanecer protegidos contra renomeações concorrentes durante a preparação. A API usa `/proc/self/fd` para endereçar os diretórios já abertos; se procfs não estiver disponível ou as permissões do kernel não permitirem montar, a operação falha. A implementação ainda não troca a raiz do processo nem esconde automaticamente o restante do host. Não executar código não confiável com base apenas nessas APIs.
+A aplicação dos mounts e a troca de raiz dependem de um mount namespace privado. A troca usa novamente o caminho `rootfs_path` depois do bind recursivo; o diretório de sessão e seus ancestrais precisam permanecer protegidos contra renomeações concorrentes durante a preparação. A API usa `/proc/self/fd` para endereçar os diretórios já abertos; se procfs não estiver disponível ou as permissões do kernel não permitirem montar, a operação falha. A troca de raiz usa `pivot_root` inicial com desmontagem da raiz antiga; a prova privilegiada contra escape ainda está pendente, então não tratar como fronteira comprovada. Não executar código não confiável com base apenas nessas APIs.
 
 ## Próxima sequência
 

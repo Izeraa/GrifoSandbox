@@ -41,7 +41,7 @@ O **Dependency Manager** terá responsabilidade transversal: combinar dependênc
 - Security Manager inicial opt-in: no_new_privs, remoção de capabilities, seccomp denylist ampliado e allowlist mínimo experimental para ELF dinâmico simples.
 - FD Manager inicial: fecha descritores herdados acima de stderr antes de exec, usando close_range com fallback por RLIMIT_NOFILE.
 - Filesystem Manager parcial: validação e resolução por descritores; bind mounts read-only por padrão, read-write explícito e tmpfs limitado com rollback inicial. `gs_process_run_with_filesystem()` integra a preparação dos mounts e cwd no filho antes de exec; `pivot_root` e desmontagem da raiz antiga possuem implementação inicial, ainda sem validação privilegiada abrangente.
-- SQLite próprio planejado para estado e pilha LIFO; bancos específicos de Distribution Manager e Dependency Manager também estão apenas em proposta.
+- SQLite do Dependency Manager implementado (catálogo versionado); SQLite próprio do Core para estado, pilha LIFO e auditoria ainda planejado; banco do Distribution Manager apenas em proposta.
 - Compartilhamento de ambiente entre IAs com permissões e auditoria.
 
 ## Estrutura atual

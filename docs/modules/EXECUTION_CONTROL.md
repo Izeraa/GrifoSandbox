@@ -1,6 +1,6 @@
 # Execution Control
 
-**Estado:** controles iniciais implementados na API do Process Manager; validação de compilação e execução pendente.
+**Estado:** controles implementados na API do Process Manager e exercitados pela suíte e pelo CLI oficial.
 
 ## Objetivo
 
@@ -33,10 +33,10 @@ Grupos de processos POSIX não são uma fronteira de segurança. Um descendente 
 
 ## Limitações
 
-Este recurso **não transforma o Process Manager em sandbox seguro**. O processo ainda herda a identidade, permissões, ambiente e visão do filesystem do hospedeiro. Não há namespaces, cgroups, seccomp, filesystem isolado ou política de rede.
+Este recurso, sozinho, **não transforma o Process Manager em sandbox seguro**: timeout e limite de saída não são isolamento. As camadas de isolamento existem como módulos próprios — namespaces, user namespace, PID/Hive, filesystem, security/seccomp e cgroups — e precisam ser pedidas explicitamente (pela API composta ou pelo CLI); sem pedi-las, o processo herda identidade, permissões, ambiente e visão do filesystem do hospedeiro.
 
 Não executar código não confiável com base apenas nesses controles.
 
 ## Testes previstos
 
-A suíte inclui cenários para execução normal, captura dos dois fluxos, código de saída não zero, truncamento e timeout, inclusive com o processo fechando stdout/stderr antes de terminar. A implementação dos testes não prova que eles foram compilados ou executados. A validação permanece pendente até registrar a saída real de `make test` em Linux.
+A suíte inclui cenários para execução normal, captura dos dois fluxos, código de saída não zero, truncamento e timeout, inclusive com o processo fechando stdout/stderr antes de terminar. Compilação e execução são provadas no CI Ubuntu e localmente; pelo critério do projeto, SKIP nunca conta como PASS.
