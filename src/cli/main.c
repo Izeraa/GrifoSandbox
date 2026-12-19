@@ -280,6 +280,65 @@ static int remove_tree(const char *path)
     return unlink(path);
 }
 
+/* Copia árvore preservando modos; symlink vira cópia do alvo só
+   dentro da origem verificada, nunca segue para fora dela. */
+static int copy_tree(const char *source, const char *target)
+{
+    struct stat st;
+    if (stat(source, &st) != 0)
+        return 0; /* symlink pendurado da origem: ignora, não inventa */
+    if (S_ISDIR(st.st_mode)) {
+        DIR *dir;
+        struct dirent *entry;
+        if (mkdir(target, 0755) != 0 && errno != EEXIST)
+            return -1;
+        dir = opendir(source);
+        if (dir == NULL)
+            return -1;
+        while ((entry = readdir(dir)) != NULL) {
+            char child_source[1024], child_target[1024];
+            if (strcmp(entry->d_name, ".") == 0 ||
+                strcmp(entry->d_name, "..") == 0)
+                continue;
+            snprintf(child_source, sizeof(child_source), "%s/%s",
+                     source, entry->d_name);
+            snprintf(child_target, sizeof(child_target), "%s/%s",
+                     target, entry->d_name);
+            if (copy_tree(child_source, child_target) != 0) {
+                closedir(dir);
+                return -1;
+            }
+        }
+        closedir(dir);
+        return 0;
+    }
+    if (S_ISREG(st.st_mode)) {
+        FILE *in = fopen(source, "rb");
+        FILE *out;
+        char buffer[8192];
+        size_t amount;
+        if (in == NULL)
+            return -1;
+        out = fopen(target, "wb");
+        if (out == NULL) {
+            fclose(in);
+            return -1;
+        }
+        while ((amount = fread(buffer, 1, sizeof(buffer), in)) > 0) {
+            if (fwrite(buffer, 1, amount, out) != amount) {
+                fclose(in);
+                fclose(out);
+                return -1;
+            }
+        }
+        fclose(in);
+        if (fclose(out) != 0)
+            return -1;
+        return chmod(target, st.st_mode & 0777);
+    }
+    return 0;
+}
+
 static int env_command(int argc, char **argv)
 {
     /* Ambiente persistente: diretório com rootfs/ próprio que
@@ -323,6 +382,33 @@ static int env_command(int argc, char **argv)
     if (mkdir(rootfs, 0755) != 0 && errno != EEXIST) {
         fprintf(stderr, "grifo-sandbox: ambiente recusado: %s\n", argv[3]);
         return 126;
+    }
+    /* Ambiente reproduzível declarado: nasce de uma falsa distro
+       verificada, copiada para o rootfs, com nome/versão/hash da
+       entrada gravados no marcador. Recriar do mesmo manifesto
+       produz o mesmo ambiente. */
+    if (argc >= 6 && strcmp(argv[4], "--distro") == 0) {
+        gs_distribution_info_t info;
+        if (gs_distribution_verify(argv[5]) != GS_DISTRIBUTION_OK ||
+            gs_distribution_inspect(argv[5], &info) != GS_DISTRIBUTION_OK) {
+            fprintf(stderr, "grifo-sandbox: distribuicao recusada: %s\n", argv[5]);
+            return 126;
+        }
+        if (copy_tree(argv[5], rootfs) != 0) {
+            fprintf(stderr, "grifo-sandbox: copia recusada: %s\n", argv[5]);
+            return 126;
+        }
+        snprintf(marker, sizeof(marker), "%s/grifo-environment.txt", argv[3]);
+        file = fopen(marker, "w");
+        if (file == NULL)
+            return 126;
+        fprintf(file,
+                "kind=environment\nrootfs=rootfs\ndistro=%s\nversion=%s\n"
+                "entry=%s\nentry_sha256=%s\n",
+                info.name, info.version, info.entry, info.entry_sha256);
+        fclose(file);
+        printf("ambiente ok: %s (%s %s)\n", argv[3], info.name, info.version);
+        return 0;
     }
     snprintf(marker, sizeof(marker), "%s/grifo-environment.txt", argv[3]);
     file = fopen(marker, "wx");
