@@ -960,6 +960,19 @@ static int command_run(int argc, char **argv)
                      "%s/rootfs", argv[index + 1]);
             rootfs = environment_rootfs;
             index += 2;
+        } else if (strcmp(argv[index], "--cache") == 0 && index + 1 < argc) {
+            /* Cache configurável: pasta do host montada em /cache,
+               sobrevive entre ambientes; GRIFO_CACHE aponta para ela. */
+            if (mount_count >= 64)
+                return 2;
+            mkdir(argv[index + 1], 0755);
+            mounts[mount_count].type = GS_FILESYSTEM_MOUNT_BIND;
+            mounts[mount_count].source = argv[index + 1];
+            mounts[mount_count].destination = "cache";
+            mounts[mount_count].size_limit_bytes = 0;
+            mounts[mount_count].flags = GS_FILESYSTEM_MOUNT_READ_WRITE;
+            mount_count++;
+            index += 2;
         } else if (strcmp(argv[index], "--bind") == 0 && index + 1 < argc) {
             char *spec_text = argv[index + 1];
             char *colon = strchr(spec_text, ':');
@@ -978,7 +991,7 @@ static int command_run(int argc, char **argv)
                 size_t len = strlen(dest);
                 if (len > 3 && strcmp(dest + len - 3, ":rw") == 0) {
                     dest[len - 3] = '\0';
-                    mounts[mount_count].flags = 0;
+                    mounts[mount_count].flags = GS_FILESYSTEM_MOUNT_READ_WRITE;
                 }
             }
             mounts[mount_count].destination = dest;

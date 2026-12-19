@@ -77,7 +77,7 @@
 ## Etapa 6 — Ambientes de desenvolvimento
 - [~] Ambientes reproduzíveis: `env create DIR --distro DISTRO` copia falsa distro verificada e declara nome/versão/hash no marcador; C/C++ via GCC e Rust provados como falsas distros.
 - [~] Ferramentas e versões declaradas por ambiente: marcador do ambiente declara distro, versão, entrada e SHA-256; múltiplas ferramentas por ambiente pendente.
-- [ ] Cache configurável.
+- [x] Cache configurável: `run --cache DIR` (bind gravável em `/cache`); de quebra `--bind ORIGEM:DESTINO:rw` passou a pedir escrita de verdade.
 - [x] Não exigir compiladores no host: falsas distros GCC e Rust compilam dentro da caixa sem compilador do host.
 
 ## Etapa 7 — Distribution Manager
