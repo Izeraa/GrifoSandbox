@@ -5,3 +5,7 @@
 *.so
 *.sqlite
 *.sqlite3
+
+# SQLite gerado por scripts/build-sqlite.sh
+third_party/sqlite/sqlite3.c
+third_party/sqlite/sqlite3.h
