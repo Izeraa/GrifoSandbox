@@ -22,8 +22,17 @@ typedef enum gs_security_profile {
 #define GS_SECURITY_RESTRICT_SYSCALLS (1u << 2) /* denylist, default ALLOW */
 #define GS_SECURITY_SECCOMP_ALLOWLIST_MINIMAL (1u << 3) /* default DENY */
 #define GS_SECURITY_SUPPORTED_MASK (GS_SECURITY_NO_NEW_PRIVS | GS_SECURITY_DROP_CAPABILITIES | GS_SECURITY_RESTRICT_SYSCALLS | GS_SECURITY_SECCOMP_ALLOWLIST_MINIMAL)
-typedef struct gs_security_config { uint32_t flags; } gs_security_config_t;
-#define GS_SECURITY_CONFIG_INIT { 0 }
+/* Limites rlimit: 0 significa sem limite pedido. Aplicados no filho
+   antes do exec; protegem o host mesmo sem cgroup delegado. */
+typedef struct gs_security_config {
+    uint32_t flags;
+    uint64_t limit_cpu_seconds;
+    uint64_t limit_memory_bytes;
+    uint64_t limit_file_bytes;
+    uint64_t limit_open_files;
+    uint64_t limit_processes;
+} gs_security_config_t;
+#define GS_SECURITY_CONFIG_INIT { 0, 0, 0, 0, 0, 0 }
 /* Resolve a named profile. CUSTOM copies custom_config; other profiles reject it. */
 gs_security_status_t gs_security_profile_resolve(
     gs_security_profile_t profile,

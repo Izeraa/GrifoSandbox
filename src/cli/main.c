@@ -37,6 +37,8 @@ static void print_usage(FILE *out)
         "                    [--security minimal|shell|development|network|no-new-privs,drop-capabilities,seccomp-denylist,seccomp-allowlist]\n"
         "                    [--rootfs DIR] [--distro DIR] [--bind ORIGEM:DESTINO[:rw]] [--tmpfs DESTINO:BYTES] [--mount-proc] [--tmp BYTES]\n"
         "                    [--cgroup-root DIR] [--memory-max BYTES] [--cpu-quota-us US]\n"
+        "                    [--limit-cpu-sec N] [--limit-memory-bytes N] [--limit-file-bytes N]\n"
+        "                    [--limit-open-files N] [--limit-processes N]\n"
         "                    [--json] [--inherit-env] [--inherit-stdin] [--env NOME=valor] -- comando [args...]\n"
         "  grifo-sandbox distro register DIR NOME VERSAO ENTRADA [process|debian]\n"
         "  grifo-sandbox distro list CATALOGO\n"
@@ -527,6 +529,21 @@ static int command_run(int argc, char **argv)
             index += 2;
         } else if (strcmp(argv[index], "--cpu-quota-us") == 0 && index + 1 < argc) {
             if (parse_unsigned(argv[index + 1], &cpu_quota) != 0) return 2;
+            index += 2;
+        } else if (strcmp(argv[index], "--limit-cpu-sec") == 0 && index + 1 < argc) {
+            security.limit_cpu_seconds = strtoull(argv[index + 1], NULL, 10);
+            index += 2;
+        } else if (strcmp(argv[index], "--limit-memory-bytes") == 0 && index + 1 < argc) {
+            security.limit_memory_bytes = strtoull(argv[index + 1], NULL, 10);
+            index += 2;
+        } else if (strcmp(argv[index], "--limit-file-bytes") == 0 && index + 1 < argc) {
+            security.limit_file_bytes = strtoull(argv[index + 1], NULL, 10);
+            index += 2;
+        } else if (strcmp(argv[index], "--limit-open-files") == 0 && index + 1 < argc) {
+            security.limit_open_files = strtoull(argv[index + 1], NULL, 10);
+            index += 2;
+        } else if (strcmp(argv[index], "--limit-processes") == 0 && index + 1 < argc) {
+            security.limit_processes = strtoull(argv[index + 1], NULL, 10);
             index += 2;
         } else if (strcmp(argv[index], "--json") == 0) {
             json = 1;

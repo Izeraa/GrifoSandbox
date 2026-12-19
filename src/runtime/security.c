@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #ifndef CAP_LAST_CAP
@@ -361,7 +362,7 @@ gs_security_status_t gs_security_profile_resolve(
     const gs_security_config_t *custom_config,
     gs_security_config_t *resolved_config)
 {
-    gs_security_config_t candidate;
+    gs_security_config_t candidate = GS_SECURITY_CONFIG_INIT;
 
     if (resolved_config == NULL)
         return GS_SECURITY_ERROR_INVALID_ARGUMENT;
@@ -431,10 +432,26 @@ gs_security_status_t gs_security_config_validate(const gs_security_config_t *con
         return GS_SECURITY_ERROR_INVALID_ARGUMENT;
     return GS_SECURITY_OK;
 }
+static int apply_limit(int resource, uint64_t value)
+{
+    struct rlimit limit;
+    if (value == 0)
+        return 0;
+    limit.rlim_cur = (rlim_t)value;
+    limit.rlim_max = (rlim_t)value;
+    return setrlimit(resource, &limit);
+}
+
 gs_security_status_t gs_security_apply(const gs_security_config_t *config)
 {
     if (gs_security_config_validate(config)!=GS_SECURITY_OK)
         return GS_SECURITY_ERROR_INVALID_ARGUMENT;
+    if (apply_limit(RLIMIT_CPU, config->limit_cpu_seconds) != 0 ||
+        apply_limit(RLIMIT_AS, config->limit_memory_bytes) != 0 ||
+        apply_limit(RLIMIT_FSIZE, config->limit_file_bytes) != 0 ||
+        apply_limit(RLIMIT_NOFILE, config->limit_open_files) != 0 ||
+        apply_limit(RLIMIT_NPROC, config->limit_processes) != 0)
+        return GS_SECURITY_ERROR_SYSTEM;
     if ((config->flags & GS_SECURITY_DROP_CAPABILITIES)!=0 && drop_capabilities()!=0)
         return GS_SECURITY_ERROR_SYSTEM;
     if ((config->flags & GS_SECURITY_NO_NEW_PRIVS)!=0 &&
