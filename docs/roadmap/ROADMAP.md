@@ -130,7 +130,7 @@
 - [x] Criar um cliente/adaptador de referência para o Grifo Agent, sem acoplar o runtime à lógica do agente: `examples/grifo_agent_adapter.c` consome só a API pública com perfil shell e limites.
 - [ ] Documentar requisitos e limites para futura integração direta com OpenHat, incluindo a diferença entre Linux x86_64 inicial e plataformas móveis/ARM64.
 - [ ] Definir o fluxo de integração indireta do VulkanFox para uso de compiladores, ferramentas e execução de workloads, sem misturar responsabilidades gráficas.
-- [ ] Criar testes de contrato para garantir que clientes externos não contornem validações, permissões ou isolamento.
+- [~] Criar testes de contrato para garantir que clientes externos não contornem validações, permissões ou isolamento: `tests/test_contract.sh` recusa perfil/namespace/opção desconhecidos, seccomp inválido ou conflitante, remoção sem marcador e distribuição adulterada; autenticação ainda pendente.
 - [ ] Validar versionamento e compatibilidade da API entre versões do Sandbox e de seus consumidores.
 
 ## Etapas futuras
