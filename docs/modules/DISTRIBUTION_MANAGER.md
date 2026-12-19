@@ -294,3 +294,17 @@ Sequência sugerida:
 10. [ ] Validar cada distribuição e versão em Linux x86_64.
 
 Consulte também [Filesystem Manager](FILESYSTEM_MANAGER.md), que mantém a responsabilidade pelas operações de filesystem dos ambientes de execução, e [Dependency Manager](DEPENDENCY_MANAGER.md), responsável por verificar os requisitos e a compatibilidade das ferramentas.
+
+## Falsa distro SQLite
+
+Primeira falsa distro de biblioteca: `scripts/build-sqlite-distro.sh`
+monta a distribuição `sqlite` 3.55.0 (entrada estática em
+`bin/sqlite-entry`, fonte em `distros/sqlite/entry.c`, biblioteca
+copiada do MyFriend por `scripts/build-sqlite.sh`), registra com
+manifesto e hash, e ela executa verificada dentro da caixa:
+
+```sh
+scripts/build-sqlite-distro.sh
+./build/grifo-sandbox run --user-namespace --distro build/distros/sqlite --
+./build/grifo-sandbox run --user-namespace --distro build/distros/sqlite -- "SELECT 40+2"
+```

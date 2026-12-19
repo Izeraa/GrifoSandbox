@@ -566,6 +566,17 @@ static int command_run(int argc, char **argv)
         rootfs = distro;
         snprintf(distro_entry, sizeof(distro_entry), "/%s", info.entry);
     }
+    if (rootfs != NULL) {
+        /* Caminho relativo de rootfs é recusado pela validação do
+           filesystem; resolve para absoluto aqui no cliente. */
+        static char absolute_rootfs[4096];
+        if (realpath(rootfs, absolute_rootfs) == NULL) {
+            fprintf(stderr, "grifo-sandbox: rootfs nao encontrado: %s\n",
+                    rootfs);
+            return 126;
+        }
+        rootfs = absolute_rootfs;
+    }
     if (index >= argc && distro == NULL) {
         fprintf(stderr, "grifo-sandbox: run precisa de um comando depois de --\n");
         print_usage(stderr);
