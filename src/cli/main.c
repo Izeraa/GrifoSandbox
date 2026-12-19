@@ -736,31 +736,43 @@ static int env_command(int argc, char **argv)
         printf("ambiente ok: %s (dono %s)\n", argv[3], argv[5]);
         return 0;
     }
-    /* Ambiente reproduzível declarado: nasce de uma falsa distro
-       verificada, copiada para o rootfs, com nome/versão/hash da
-       entrada gravados no marcador. Recriar do mesmo manifesto
-       produz o mesmo ambiente. */
+    /* Ambiente reproduzível declarado: nasce de uma ou várias
+       falsas distros verificadas, copiadas para o mesmo rootfs,
+       com nome/versão/hash de cada ferramenta no marcador.
+       Recriar da mesma declaração produz o mesmo ambiente. */
     if (argc >= 6 && strcmp(argv[4], "--distro") == 0) {
-        gs_distribution_info_t info;
-        if (gs_distribution_verify(argv[5]) != GS_DISTRIBUTION_OK ||
-            gs_distribution_inspect(argv[5], &info) != GS_DISTRIBUTION_OK) {
-            fprintf(stderr, "grifo-sandbox: distribuicao recusada: %s\n", argv[5]);
-            return 126;
-        }
-        if (copy_tree(argv[5], rootfs) != 0) {
-            fprintf(stderr, "grifo-sandbox: copia recusada: %s\n", argv[5]);
-            return 126;
-        }
+        int index;
         snprintf(marker, sizeof(marker), "%s/grifo-environment.txt", argv[3]);
         file = fopen(marker, "w");
         if (file == NULL)
             return 126;
-        fprintf(file,
-                "kind=environment\nrootfs=rootfs\ndistro=%s\nversion=%s\n"
-                "entry=%s\nentry_sha256=%s\n",
-                info.name, info.version, info.entry, info.entry_sha256);
+        fprintf(file, "kind=environment\nrootfs=rootfs\n");
+        for (index = 4; index + 1 < argc; index += 2) {
+            gs_distribution_info_t info;
+            if (strcmp(argv[index], "--distro") != 0) {
+                fclose(file);
+                return 2;
+            }
+            if (gs_distribution_verify(argv[index + 1]) != GS_DISTRIBUTION_OK ||
+                gs_distribution_inspect(argv[index + 1], &info) != GS_DISTRIBUTION_OK) {
+                fclose(file);
+                fprintf(stderr, "grifo-sandbox: distribuicao recusada: %s\n",
+                        argv[index + 1]);
+                return 126;
+            }
+            if (copy_tree(argv[index + 1], rootfs) != 0) {
+                fclose(file);
+                fprintf(stderr, "grifo-sandbox: copia recusada: %s\n",
+                        argv[index + 1]);
+                return 126;
+            }
+            fprintf(file,
+                    "tool=%s\nversion=%s\nentry=%s\nentry_sha256=%s\n",
+                    info.name, info.version, info.entry, info.entry_sha256);
+            printf("ferramenta no ambiente: %s %s\n", info.name, info.version);
+        }
         fclose(file);
-        printf("ambiente ok: %s (%s %s)\n", argv[3], info.name, info.version);
+        printf("ambiente ok: %s\n", argv[3]);
         return 0;
     }
     snprintf(marker, sizeof(marker), "%s/grifo-environment.txt", argv[3]);
