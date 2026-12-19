@@ -383,6 +383,16 @@ static int env_command(int argc, char **argv)
         fprintf(stderr, "grifo-sandbox: ambiente recusado: %s\n", argv[3]);
         return 126;
     }
+    if (argc >= 6 && strcmp(argv[4], "--owner") == 0) {
+        snprintf(marker, sizeof(marker), "%s/grifo-environment.txt", argv[3]);
+        file = fopen(marker, "w");
+        if (file == NULL)
+            return 126;
+        fprintf(file, "kind=environment\nrootfs=rootfs\nowner=%s\n", argv[5]);
+        fclose(file);
+        printf("ambiente ok: %s (dono %s)\n", argv[3], argv[5]);
+        return 0;
+    }
     /* Ambiente reproduzível declarado: nasce de uma falsa distro
        verificada, copiada para o rootfs, com nome/versão/hash da
        entrada gravados no marcador. Recriar do mesmo manifesto
@@ -484,6 +494,9 @@ static int command_run(int argc, char **argv)
     int mount_proc = 0;
     const char *cgroup_root = NULL;
     const char *journal_path = NULL;
+    const char *client = NULL;
+    const char *permission = NULL;
+    const char *environment_dir = NULL;
     unsigned long memory_max = 0;
     unsigned long cpu_quota = 0;
     int index = 0;
@@ -508,6 +521,12 @@ static int command_run(int argc, char **argv)
                 fprintf(stderr, "grifo-sandbox: --max-output precisa de bytes\n");
                 return 2;
             }
+            index += 2;
+        } else if (strcmp(argv[index], "--client") == 0 && index + 1 < argc) {
+            client = argv[index + 1];
+            index += 2;
+        } else if (strcmp(argv[index], "--permission") == 0 && index + 1 < argc) {
+            permission = argv[index + 1];
             index += 2;
         } else if (strcmp(argv[index], "--journal") == 0 && index + 1 < argc) {
             journal_path = argv[index + 1];
@@ -562,6 +581,7 @@ static int command_run(int argc, char **argv)
             distro = argv[index + 1];
             index += 2;
         } else if (strcmp(argv[index], "--environment") == 0 && index + 1 < argc) {
+            environment_dir = argv[index + 1];
             snprintf(environment_rootfs, sizeof(environment_rootfs),
                      "%s/rootfs", argv[index + 1]);
             rootfs = environment_rootfs;
@@ -747,10 +767,51 @@ static int command_run(int argc, char **argv)
     if (security.flags == 0)
         security.flags = GS_SECURITY_NO_NEW_PRIVS | GS_SECURITY_DROP_CAPABILITIES;
 
+    /* Identidade e permissão (Etapa 5): identidade declarada não é
+       autenticação, mas permissão é decisão do Sandbox. Cliente sem
+       permissão declarada é só leitura: executar recusa. Escrita em
+       ambiente com dono só para o dono. */
+    if (permission != NULL && strcmp(permission, "read") != 0 &&
+        strcmp(permission, "execute") != 0 &&
+        strcmp(permission, "write") != 0) {
+        fprintf(stderr, "grifo-sandbox: permissão inválida: %s\n", permission);
+        return 2;
+    }
+    if (client != NULL && (permission == NULL ||
+                           strcmp(permission, "read") == 0)) {
+        fprintf(stderr, "grifo-sandbox: cliente %s sem permissão de execução\n",
+                client);
+        return 126;
+    }
+    if (environment_dir != NULL && permission != NULL &&
+        strcmp(permission, "write") == 0) {
+        char marker_path[1024], line[256], owner[128] = "";
+        FILE *marker_file;
+        snprintf(marker_path, sizeof(marker_path),
+                 "%s/grifo-environment.txt", environment_dir);
+        marker_file = fopen(marker_path, "r");
+        if (marker_file != NULL) {
+            while (fgets(line, sizeof(line), marker_file) != NULL) {
+                if (strncmp(line, "owner=", 6) == 0) {
+                    snprintf(owner, sizeof(owner), "%.100s", line + 6);
+                    owner[strcspn(owner, "\n")] = '\0';
+                }
+            }
+            fclose(marker_file);
+        }
+        if (owner[0] != '\0' &&
+            (client == NULL || strcmp(client, owner) != 0)) {
+            fprintf(stderr,
+                    "grifo-sandbox: escrita recusada, ambiente de %s\n", owner);
+            return 126;
+        }
+    }
     memset(&result, 0, sizeof(result));
     if (journal_path != NULL) {
         char description[256];
-        snprintf(description, sizeof(description), "run %s",
+        snprintf(description, sizeof(description), "run client=%s permission=%s %s",
+                 client != NULL ? client : "-",
+                 permission != NULL ? permission : "-",
                  spec.argv != NULL && spec.argv[0] != NULL ? spec.argv[0] : "?");
         if (gs_journal_push(journal_path, "started", description, NULL) !=
             GS_JOURNAL_OK) {
@@ -839,7 +900,8 @@ static int command_run(int argc, char **argv)
 
     if (journal_path != NULL) {
         char description[256];
-        snprintf(description, sizeof(description), "run %s exit=%d",
+        snprintf(description, sizeof(description), "run client=%s %s exit=%d",
+                 client != NULL ? client : "-",
                  spec.argv != NULL && spec.argv[0] != NULL ? spec.argv[0] : "?",
                  exit_code);
         (void)gs_journal_push(journal_path,
