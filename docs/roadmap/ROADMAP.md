@@ -45,7 +45,7 @@
 - [x] Aplicar a política no filho do workload depois do fork interno do PID supervisor, sem filtrar as syscalls necessárias ao init/reaper.
 - [x] Testar a fronteira de segurança do PID supervisor com allowlist fora de PID namespace; teste combinado com PID namespace permanece SKIP no CI atual.
 - [x] Profile Manager inicial: resolução de CUSTOM/MINIMAL e recusa segura dos perfis ainda não implementados.
-- [ ] Perfis allowlist próprios para shell, compilação, rede e workloads reais; matriz de compatibilidade.
+- [~] Perfis allowlist próprios para shell, compilação, rede e workloads reais; matriz de compatibilidade: perfis shell/development/network funcionais por denylist e matriz executável em `tests/test_profile_matrix.sh` (minimal só sustenta binário simples, por desenho); allowlist própria por workload ainda pendente.
 - [x] Adicionar opções explícitas de ambiente (`envp`) e stdin (herdado, `/dev/null` ou descritor fornecido); herança permanece padrão por compatibilidade e os testes cobrem ambiente controlado e EOF via `/dev/null`.
 - [~] Tornar o perfil seguro padrão explícito no ciclo de vida do Sandbox: CLI já nasce seguro (ambiente filtrado, stdin /dev/null, no_new_privs + capabilities, herança só opt-in); a API de baixo nível ainda preserva herança quando não configurada.
 - [ ] Endurecer a fase pré-exec e auditar descritores temporários herdados durante a preparação.
