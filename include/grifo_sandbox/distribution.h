@@ -64,6 +64,14 @@ gs_distribution_status_t gs_distribution_list(
     const char *catalog_directory,
     gs_distribution_list_callback callback, void *context);
 
+/* Backup limpo: verifica, copia a árvore e verifica a cópia. */
+gs_distribution_status_t gs_distribution_backup(const char *directory,
+                                                const char *backup_directory);
+
+/* Restaura a partir de um backup verificado e verifica o destino. */
+gs_distribution_status_t gs_distribution_restore(const char *backup_directory,
+                                                 const char *directory);
+
 const char *gs_distribution_status_string(gs_distribution_status_t status);
 
 #ifdef __cplusplus

@@ -38,6 +38,8 @@ static void print_usage(FILE *out)
         "  grifo-sandbox distro register DIR NOME VERSAO ENTRADA [process|debian]\n"
         "  grifo-sandbox distro list CATALOGO\n"
         "  grifo-sandbox distro verify DIR\n"
+        "  grifo-sandbox distro backup DIR BACKUP\n"
+        "  grifo-sandbox distro restore BACKUP DIR\n"
         "\n"
         "Padrão seguro: ambiente filtrado (PATH, LANG, LC_ALL, TZ), stdin em\n"
         "/dev/null, no_new_privs e capabilities removidas. Herança só com\n"
@@ -197,6 +199,28 @@ static int distro_command(int argc, char **argv)
             return 126;
         }
         printf("integridade ok: %s\n", argv[3]);
+        return 0;
+    }
+    if (argc >= 5 && strcmp(argv[2], "backup") == 0) {
+        gs_distribution_status_t status =
+            gs_distribution_backup(argv[3], argv[4]);
+        if (status != GS_DISTRIBUTION_OK) {
+            fprintf(stderr, "grifo-sandbox: backup recusado: %s\n",
+                    gs_distribution_status_string(status));
+            return 126;
+        }
+        printf("backup ok: %s\n", argv[4]);
+        return 0;
+    }
+    if (argc >= 5 && strcmp(argv[2], "restore") == 0) {
+        gs_distribution_status_t status =
+            gs_distribution_restore(argv[3], argv[4]);
+        if (status != GS_DISTRIBUTION_OK) {
+            fprintf(stderr, "grifo-sandbox: restauracao recusada: %s\n",
+                    gs_distribution_status_string(status));
+            return 126;
+        }
+        printf("restauracao ok: %s\n", argv[4]);
         return 0;
     }
     print_usage(stderr);

@@ -15,7 +15,14 @@ de entrada e SHA-256 da entrada gravado no registro). API:
 `distro list CATALOGO`, `distro verify DIR`.
 Provado: registro, listagem, verificação com hash idêntico ao
 `sha256sum` do sistema e recusa após adulterar um byte da entrada.
-Ainda não: backup/restauração, SQLite, download/preparação e
+Backup e restauração implementados no mesmo degrau:
+`gs_distribution_backup` verifica, copia a árvore recursivamente
+(recusando symlinks) e verifica a cópia; `gs_distribution_restore`
+só restaura de backup verificado e verifica o destino. CLI:
+`distro backup DIR BACKUP` e `distro restore BACKUP DIR`. Provado:
+backup, adulteração detectada no original, restauração íntegra e
+executável restaurado funcionando.
+Ainda não: SQLite, download/preparação e
 integração Debian/APT.
 
 ## 1. Objetivo

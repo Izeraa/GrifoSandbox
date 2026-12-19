@@ -308,3 +308,95 @@ const char *gs_distribution_status_string(gs_distribution_status_t status)
     default: return "unknown distribution status";
     }
 }
+
+/* Backup/restauração: cópia recursiva da árvore, sempre com
+   verificação de integridade antes e depois. Symlinks são recusados:
+   backup que segue link para fora da distribuição não é backup. */
+static int copy_file(const char *source, const char *target, mode_t mode)
+{
+    unsigned char buffer[8192];
+    FILE *in = fopen(source, "rb");
+    FILE *out;
+    size_t count;
+    if (in == NULL) return -1;
+    out = fopen(target, "wb");
+    if (out == NULL) { fclose(in); return -1; }
+    while ((count = fread(buffer, 1, sizeof(buffer), in)) > 0) {
+        if (fwrite(buffer, 1, count, out) != count) {
+            fclose(in); fclose(out); return -1;
+        }
+    }
+    if (ferror(in) || fclose(out) != 0) { fclose(in); return -1; }
+    fclose(in);
+    (void)chmod(target, mode & 0777);
+    return 0;
+}
+
+static int copy_tree(const char *source, const char *target)
+{
+    DIR *dir;
+    struct dirent *entry;
+    struct stat st;
+    if (stat(source, &st) != 0 || !S_ISDIR(st.st_mode)) return -1;
+    if (mkdir(target, 0755) != 0 && errno != EEXIST) return -1;
+    dir = opendir(source);
+    if (dir == NULL) return -1;
+    while ((entry = readdir(dir)) != NULL) {
+        char source_path[1024];
+        char target_path[1024];
+        struct stat item;
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
+            continue;
+        if (join_path(source_path, sizeof(source_path), source, entry->d_name) != 0 ||
+            join_path(target_path, sizeof(target_path), target, entry->d_name) != 0 ||
+            lstat(source_path, &item) != 0) {
+            closedir(dir);
+            return -1;
+        }
+        if (S_ISLNK(item.st_mode)) { closedir(dir); return -1; }
+        if (S_ISDIR(item.st_mode)) {
+            if (copy_tree(source_path, target_path) != 0) {
+                closedir(dir);
+                return -1;
+            }
+        } else if (S_ISREG(item.st_mode)) {
+            if (copy_file(source_path, target_path, item.st_mode) != 0) {
+                closedir(dir);
+                return -1;
+            }
+        } else {
+            closedir(dir);
+            return -1;
+        }
+    }
+    closedir(dir);
+    return 0;
+}
+
+gs_distribution_status_t gs_distribution_backup(const char *directory,
+                                                const char *backup_directory)
+{
+    gs_distribution_status_t status;
+    if (directory == NULL || backup_directory == NULL ||
+        strcmp(directory, backup_directory) == 0)
+        return GS_DISTRIBUTION_ERROR_INVALID_ARGUMENT;
+    status = gs_distribution_verify(directory);
+    if (status != GS_DISTRIBUTION_OK) return status;
+    if (copy_tree(directory, backup_directory) != 0)
+        return GS_DISTRIBUTION_ERROR_SYSTEM;
+    return gs_distribution_verify(backup_directory);
+}
+
+gs_distribution_status_t gs_distribution_restore(const char *backup_directory,
+                                                 const char *directory)
+{
+    gs_distribution_status_t status;
+    if (backup_directory == NULL || directory == NULL ||
+        strcmp(backup_directory, directory) == 0)
+        return GS_DISTRIBUTION_ERROR_INVALID_ARGUMENT;
+    status = gs_distribution_verify(backup_directory);
+    if (status != GS_DISTRIBUTION_OK) return status;
+    if (copy_tree(backup_directory, directory) != 0)
+        return GS_DISTRIBUTION_ERROR_SYSTEM;
+    return gs_distribution_verify(directory);
+}
