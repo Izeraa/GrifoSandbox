@@ -63,32 +63,32 @@
 - [~] Gestão de ciclo de vida e limpeza após falhas: `env create/remove` com marcador de segurança (sem marcador recusa, symlink nunca seguido) e limpeza do `.grifo-oldroot` provada após comando falhando; recuperação de crash do hospedeiro ainda pendente.
 
 ## Etapa 4 — SQLite próprio
-- [~] Schema e migrações documentados: journal v1 em `docs/JOURNAL.md` com migração para o SQLite próprio desenhada; SQLite em si ainda pendente.
+- [~] Schema e migrações documentados: journal v1 em `docs/JOURNAL.md`; SQLite próprio ligado no Makefile (`third_party/sqlite`, gerado por `scripts/build-sqlite.sh` a partir do MyFriend) e catálogo de distribuições em SQLite; migração do journal para SQLite pendente.
 - [~] Pilha LIFO transacional: `gs_journal_push/pop/peek` append-only com recuperação de linha parcial provada em `tests/test_journal.c`; concorrência entre escritores pendente.
-- [~] Registro de operações e resultados: journal registra estado e descrição por id sequencial; ligação automática com execuções pendente.
+- [x] Registro de operações e resultados: `run --journal ARQUIVO` empilha started/finished/timed_out com cliente e permissão; `journal peek|pop` lê a pilha.
 - [ ] Testes de concorrência e recuperação.
 
 ## Etapa 5 — Compartilhamento
-- [ ] Identidade de clientes.
-- [ ] Permissões de leitura, execução e escrita.
+- [x] Identidade de clientes: `client add` gera token, arquivo guarda só SHA-256; API local autenticada por socket Unix (`serve`/`api`).
+- [~] Permissões de leitura, execução e escrita: `--permission read|execute|write`, leitura não executa, escrita só do dono do ambiente; conflito de edição pendente.
 - [ ] Proteção contra conflitos de edição.
-- [ ] Auditoria por cliente e ambiente.
+- [~] Auditoria por cliente e ambiente: journal registra cliente e permissão por execução; consulta por cliente/ambiente pendente.
 
 ## Etapa 6 — Ambientes de desenvolvimento
-- [ ] Ambientes reproduzíveis para C, C++, Rust e outras linguagens.
-- [ ] Ferramentas e versões declaradas por ambiente.
+- [~] Ambientes reproduzíveis: `env create DIR --distro DISTRO` copia falsa distro verificada e declara nome/versão/hash no marcador; C/C++ via GCC e Rust provados como falsas distros.
+- [~] Ferramentas e versões declaradas por ambiente: marcador do ambiente declara distro, versão, entrada e SHA-256; múltiplas ferramentas por ambiente pendente.
 - [ ] Cache configurável.
-- [ ] Não exigir compiladores no host para compilar dentro dos ambientes.
+- [x] Não exigir compiladores no host: falsas distros GCC e Rust compilam dentro da caixa sem compilador do host.
 
 ## Etapa 7 — Distribution Manager
 - [x] Definir Linux x86_64 como primeira plataforma de referência.
-- [ ] Definir estrutura local das distribuições Rust, Python e GCC para Linux x86_64.
+- [x] Estrutura local das falsas distros Rust, Python, GCC, SQLite e Debian especial: receitas em `scripts/build-*-distro.sh`, manifesto + hash, provadas executando/compilando dentro da caixa.
 - [ ] Definir contrato e responsabilidades do Distribution Manager.
 - [ ] Escolher estratégia ZIP segura e documentar dependências.
-- [ ] Definir schema SQLite para catálogo, versões, caminhos, backups e operações.
+- [~] Schema SQLite do catálogo: `distro catalog-add|catalog-list` e `run --catalog DB --tool NOME`; backups/operações no catálogo pendentes.
 - [x] Implementar cadastro e consulta de distribuições: manifesto `grifo-distribution.txt`, `gs_distribution_register/inspect/list`, CLI `distro register|list`, teste `test_distribution` na suíte.
 - [x] Implementar verificação de integridade dos backups: SHA-256 próprio da entrada, `gs_distribution_verify`, backup/restauração verificados antes e depois, symlinks recusados.
-- [ ] Implementar preparação e restauração segura do ambiente de trabalho.
+- [~] Preparação do ambiente: `env create --distro` a partir de falsa distro verificada; restauração completa pendente.
 - [ ] Garantir que restauração não afete arquivos dos projetos do usuário.
 - [~] Integrar com Filesystem Manager e Process Manager por contratos explícitos: `run --distro DIR` verifica e executa a entrada com rootfs/pivot; contrato de biblioteca dedicado ainda pendente.
 - [ ] Testar cada distribuição por plataforma, arquitetura e versão.
