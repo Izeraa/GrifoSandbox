@@ -504,7 +504,7 @@ static int command_run(int argc, char **argv)
     }
 
     if (json) {
-        printf("{\"exit_code\":%d,\"term_signal\":%d,\"timed_out\":%s,"
+        printf("{\"schema_version\":1,\"exit_code\":%d,\"term_signal\":%d,\"timed_out\":%s,"
                "\"output_truncated\":%s,\"stdout\":",
                result.exit_code, result.term_signal,
                result.timed_out ? "true" : "false",

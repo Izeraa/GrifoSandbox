@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "grifo-sandbox/run-result/1",
+  "title": "Grifo Sandbox run result",
+  "description": "Envelope JSON emitido por `grifo-sandbox run --json`. Contrato antes do transporte: CLI, .sh, .bin e adaptadores emitem exatamente este formato. Campos novos só entram com schema_version maior; consumidores devem ignorar campos desconhecidos dentro da mesma versão.",
+  "type": "object",
+  "required": ["schema_version", "exit_code", "term_signal", "timed_out", "output_truncated", "stdout", "stderr"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "exit_code": { "type": "integer", "minimum": -1, "maximum": 255,
+      "description": "Código de saída do comando; -1 quando morto por sinal." },
+    "term_signal": { "type": "integer", "minimum": 0,
+      "description": "Sinal que matou o comando; 0 quando saiu normalmente." },
+    "timed_out": { "type": "boolean" },
+    "output_truncated": { "type": "boolean",
+      "description": "Algum fluxo excedeu --max-output e foi cortado." },
+    "stdout": { "type": "string" },
+    "stderr": { "type": "string" }
+  },
+  "additionalProperties": true
+}
