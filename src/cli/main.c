@@ -23,6 +23,7 @@
 #include "grifo_sandbox/process.h"
 #include "grifo_sandbox/distribution.h"
 #include "grifo_sandbox/dependency.h"
+#include "grifo_sandbox/journal.h"
 #include <unistd.h>
 #include <sys/stat.h>
 #include <errno.h>
@@ -396,6 +397,7 @@ static int command_run(int argc, char **argv)
     size_t mount_count = 0;
     int mount_proc = 0;
     const char *cgroup_root = NULL;
+    const char *journal_path = NULL;
     unsigned long memory_max = 0;
     unsigned long cpu_quota = 0;
     int index = 0;
@@ -420,6 +422,9 @@ static int command_run(int argc, char **argv)
                 fprintf(stderr, "grifo-sandbox: --max-output precisa de bytes\n");
                 return 2;
             }
+            index += 2;
+        } else if (strcmp(argv[index], "--journal") == 0 && index + 1 < argc) {
+            journal_path = argv[index + 1];
             index += 2;
         } else if (strcmp(argv[index], "--cwd") == 0 && index + 1 < argc) {
             cwd = argv[index + 1];
@@ -657,6 +662,16 @@ static int command_run(int argc, char **argv)
         security.flags = GS_SECURITY_NO_NEW_PRIVS | GS_SECURITY_DROP_CAPABILITIES;
 
     memset(&result, 0, sizeof(result));
+    if (journal_path != NULL) {
+        char description[256];
+        snprintf(description, sizeof(description), "run %s",
+                 spec.argv != NULL && spec.argv[0] != NULL ? spec.argv[0] : "?");
+        if (gs_journal_push(journal_path, "started", description, NULL) !=
+            GS_JOURNAL_OK) {
+            fprintf(stderr, "grifo-sandbox: journal recusado: %s\n", journal_path);
+            return 126;
+        }
+    }
     { /* padrão seguro sempre passa pelo caminho com security */
         /* Isolamento pedido é obrigatório: se falhar, recusa.
            Nunca degrada para execução sem isolamento. */
@@ -736,8 +751,43 @@ static int command_run(int argc, char **argv)
     else
         exit_code = result.exit_code;
 
+    if (journal_path != NULL) {
+        char description[256];
+        snprintf(description, sizeof(description), "run %s exit=%d",
+                 spec.argv != NULL && spec.argv[0] != NULL ? spec.argv[0] : "?",
+                 exit_code);
+        (void)gs_journal_push(journal_path,
+                              result.timed_out ? "timed_out" : "finished",
+                              description, NULL);
+    }
     gs_process_result_free(&result);
     return exit_code;
+}
+
+/* Journal LIFO: peek lê o topo, pop consome. */
+static int journal_command(int argc, char **argv)
+{
+    gs_journal_entry_t entry;
+    gs_journal_status_t status;
+    if (argc != 4 || (strcmp(argv[2], "peek") != 0 &&
+                      strcmp(argv[2], "pop") != 0)) {
+        fprintf(stderr, "uso: grifo-sandbox journal peek|pop ARQUIVO\n");
+        return 2;
+    }
+    status = strcmp(argv[2], "peek") == 0 ?
+             gs_journal_peek(argv[3], &entry) :
+             gs_journal_pop(argv[3], &entry);
+    if (status == GS_JOURNAL_ERROR_EMPTY) {
+        printf("empty\n");
+        return 0;
+    }
+    if (status != GS_JOURNAL_OK) {
+        fprintf(stderr, "grifo-sandbox: journal recusado: %s\n", argv[3]);
+        return 126;
+    }
+    printf("%llu %s %s\n", (unsigned long long)entry.id,
+           entry.state, entry.description);
+    return 0;
 }
 
 /* Gate de dependências: READY libera, qualquer outro estado recusa. */
@@ -782,6 +832,8 @@ int main(int argc, char **argv)
         return env_command(argc, argv);
     if (strcmp(argv[1], "distro") == 0)
         return distro_command(argc, argv);
+    if (strcmp(argv[1], "journal") == 0)
+        return journal_command(argc, argv);
     if (strcmp(argv[1], "deps") == 0)
         return deps_command(argc, argv);
     if (strcmp(argv[1], "run") == 0) {
