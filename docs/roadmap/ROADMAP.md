@@ -64,9 +64,9 @@
 
 ## Etapa 4 — SQLite próprio
 - [~] Schema e migrações documentados: journal v1 em `docs/JOURNAL.md`; SQLite próprio ligado no Makefile (`third_party/sqlite`, gerado por `scripts/build-sqlite.sh` a partir do MyFriend), catálogo de distribuições em SQLite e `journal import ARQUIVO DB` migrando o journal para SQLite na mesma ordem, com o arquivo como fonte de recuperação.
-- [~] Pilha LIFO transacional: `gs_journal_push/pop/peek` append-only com recuperação de linha parcial provada em `tests/test_journal.c`; concorrência entre escritores pendente.
+- [~] Pilha LIFO transacional: `gs_journal_push/pop/peek` append-only com recuperação de linha parcial provada em `tests/test_journal.c`; concorrência entre escritores com flock em `<journal>.lock` durante ler+anexar, provada com 20 escritores simultâneos sem id duplicado.
 - [x] Registro de operações e resultados: `run --journal ARQUIVO` empilha started/finished/timed_out com cliente e permissão; `journal peek|pop` lê a pilha.
-- [ ] Testes de concorrência e recuperação.
+- [x] Testes de concorrência e recuperação: linha parcial de crash truncada, 20 escritores simultâneos gerando 40 linhas sem id duplicado.
 
 ## Etapa 5 — Compartilhamento
 - [x] Identidade de clientes: `client add` gera token, arquivo guarda só SHA-256; API local autenticada por socket Unix (`serve`/`api`).

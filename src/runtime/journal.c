@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/file.h>
 
 /* Formato v1: linhas "id<TAB>estado<TAB>descricao"; consumo grava
    linha "id<TAB>consumed<TAB>-". A pilha é o conjunto de ids sem
@@ -108,6 +110,24 @@ static gs_journal_status_t append_line(const char *path, uint64_t id,
     return fclose(file) == 0 ? GS_JOURNAL_OK : GS_JOURNAL_ERROR_IO;
 }
 
+/* Concorrência entre escritores: lock exclusivo no arquivo
+   "<journal>.lock" durante ler+anexar, para dois processos não
+   calcularem o mesmo id nem misturarem linhas. */
+static int journal_lock(const char *path)
+{
+    char lock_path[1024];
+    int fd;
+    snprintf(lock_path, sizeof(lock_path), "%s.lock", path);
+    fd = open(lock_path, O_CREAT | O_RDWR, 0600);
+    if (fd < 0)
+        return -1;
+    if (flock(fd, LOCK_EX) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
 gs_journal_status_t gs_journal_push(const char *path, const char *state,
                                     const char *description,
                                     uint64_t *out_id)
@@ -120,10 +140,17 @@ gs_journal_status_t gs_journal_push(const char *path, const char *state,
         strchr(state, '\t') != NULL || strchr(description, '\n') != NULL ||
         strcmp(state, "consumed") == 0)
         return GS_JOURNAL_ERROR_INVALID_ARGUMENT;
-    status = scan(path, &max_id, &top, &has_top);
-    if (status != GS_JOURNAL_OK)
-        return status;
-    status = append_line(path, max_id + 1, state, description);
+    {
+        int lock_fd = journal_lock(path);
+        if (lock_fd < 0)
+            return GS_JOURNAL_ERROR_IO;
+        status = scan(path, &max_id, &top, &has_top);
+        if (status == GS_JOURNAL_OK)
+            status = append_line(path, max_id + 1, state, description);
+        close(lock_fd);
+        if (status != GS_JOURNAL_OK)
+            return status;
+    }
     if (status == GS_JOURNAL_OK && out_id != NULL)
         *out_id = max_id + 1;
     return status;
@@ -143,8 +170,16 @@ gs_journal_status_t gs_journal_peek(const char *path,
 gs_journal_status_t gs_journal_pop(const char *path,
                                    gs_journal_entry_t *out_entry)
 {
-    gs_journal_status_t status = gs_journal_peek(path, out_entry);
-    if (status != GS_JOURNAL_OK)
-        return status;
-    return append_line(path, out_entry->id, "consumed", "-");
+    int lock_fd;
+    gs_journal_status_t status;
+    if (path == NULL || out_entry == NULL)
+        return GS_JOURNAL_ERROR_INVALID_ARGUMENT;
+    lock_fd = journal_lock(path);
+    if (lock_fd < 0)
+        return GS_JOURNAL_ERROR_IO;
+    status = gs_journal_peek(path, out_entry);
+    if (status == GS_JOURNAL_OK)
+        status = append_line(path, out_entry->id, "consumed", "-");
+    close(lock_fd);
+    return status;
 }
