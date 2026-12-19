@@ -64,3 +64,10 @@ A opção `mount_proc` é desativada por padrão e exige `GS_NAMESPACE_PID`. O d
 Quando `mount_proc` está ativo, o validador rejeita diretório de trabalho e destinos de mount iguais a `proc` ou abaixo dele. Isso evita mounts ocultos pelo procfs e cwd apontando para a árvore subjacente.
 
 A configuração `mount_proc` (desativada por padrão) solicita a montagem de procfs em `/proc`. A API de execução com filesystem prepara o diretório no rootfs antes do pivot; depois que o launcher cria o PID namespace e faz fork do init, o próprio PID 1 monta procfs. Isso garante que a visão de processos seja associada ao PID namespace da colmeia. A opção exige `GS_NAMESPACE_PID`; sem ela, a chamada é rejeitada antes de iniciar o workload. A montagem usa `nosuid,nodev,noexec`. A operação ainda depende das permissões de montagem do kernel e deve ser validada em hosts com namespaces habilitados.
+
+
+Correção provada em execução: montar sobre `/proc/self/fd/N` de
+descritor aberto antes do mount namespace falha com `EINVAL`; o
+descritor continua validando e pinando o destino, mas o `mount()`
+usa o caminho real validado. Com isso bind e tmpfs pelo CLI
+funcionam de ponta a ponta.

@@ -458,8 +458,8 @@ gs_filesystem_status_t gs_filesystem_apply_mounts(
         const gs_filesystem_mount_t *mount_plan = &config->mounts[i];
         int target_fd = -1;
         int source_fd = -1;
-        char target_path[64];
-        char source_path[64];
+        char target_path[4096];
+        char source_path[4096];
         int mount_result = -1;
         int bind_mounted = 0;
 
@@ -468,7 +468,12 @@ gs_filesystem_status_t gs_filesystem_apply_mounts(
             GS_FILESYSTEM_OK)
             goto rollback;
 
-        if (!descriptor_path(target_fd, target_path, sizeof(target_path))) {
+        /* O descritor valida e pina o destino; o mount usa o caminho
+           real: montar sobre /proc/self/fd/N de descritor aberto antes
+           do namespace falha com EINVAL. */
+        if (snprintf(target_path, sizeof(target_path), "%s/%s",
+                     config->rootfs_path, mount_plan->destination) >=
+            (int)sizeof(target_path)) {
             (void)close(target_fd);
             goto rollback;
         }
@@ -480,8 +485,8 @@ gs_filesystem_status_t gs_filesystem_apply_mounts(
                 (void)close(target_fd);
                 goto rollback;
             }
-            if (!descriptor_path(source_fd, source_path,
-                                 sizeof(source_path))) {
+            if (snprintf(source_path, sizeof(source_path), "%s",
+                         mount_plan->source) >= (int)sizeof(source_path)) {
                 (void)close(source_fd);
                 (void)close(target_fd);
                 goto rollback;

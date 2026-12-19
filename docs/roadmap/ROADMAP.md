@@ -59,7 +59,7 @@
 - [x] Testar equivalência de comportamento entre chamada direta, `.sh` e binário nativo: `tests/test_sh_equivalence.sh` compara envelope JSON e código de saída dos três caminhos.
 - [ ] API local autenticada/autorizada.
 - [~] Ambientes que sobrevivem entre chamadas: `env create DIR` + `run --environment DIR` com rootfs persistente provado entre duas chamadas; ciclo de vida completo e limpeza ainda pendentes.
-- [ ] Filesystem temporário com limites.
+- [x] Filesystem temporário com limites: `run --tmp BYTES` monta tmpfs limitado em /tmp, nasce e morre com a execução; limite provado com I/O error ao estourar.
 - [ ] Gestão de ciclo de vida e limpeza após falhas.
 
 ## Etapa 4 — SQLite próprio

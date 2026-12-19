@@ -34,7 +34,7 @@ static void print_usage(FILE *out)
         "  grifo-sandbox run [--timeout MS] [--max-output BYTES] [--cwd DIR]\n"
         "                    [--namespace mount,network,ipc,uts,pid] [--user-namespace]\n"
         "                    [--security minimal|no-new-privs,drop-capabilities,seccomp-denylist,seccomp-allowlist]\n"
-        "                    [--rootfs DIR] [--distro DIR] [--bind ORIGEM:DESTINO[:rw]] [--tmpfs DESTINO:BYTES] [--mount-proc]\n"
+        "                    [--rootfs DIR] [--distro DIR] [--bind ORIGEM:DESTINO[:rw]] [--tmpfs DESTINO:BYTES] [--mount-proc] [--tmp BYTES]\n"
         "                    [--cgroup-root DIR] [--memory-max BYTES] [--cpu-quota-us US]\n"
         "                    [--json] [--inherit-env] [--inherit-stdin] [--env NOME=valor] -- comando [args...]\n"
         "  grifo-sandbox distro register DIR NOME VERSAO ENTRADA [process|debian]\n"
@@ -368,7 +368,7 @@ static int command_run(int argc, char **argv)
                 size_t len = strlen(dest);
                 if (len > 3 && strcmp(dest + len - 3, ":rw") == 0) {
                     dest[len - 3] = '\0';
-                    mounts[mount_count].flags = GS_FILESYSTEM_MOUNT_READ_WRITE;
+                    mounts[mount_count].flags = 0;
                 }
             }
             mounts[mount_count].destination = dest;
@@ -387,6 +387,22 @@ static int command_run(int argc, char **argv)
             mounts[mount_count].type = GS_FILESYSTEM_MOUNT_TMPFS;
             mounts[mount_count].source = NULL;
             mounts[mount_count].destination = spec_text;
+            mounts[mount_count].size_limit_bytes = size;
+            mounts[mount_count].flags = 0;
+            mount_count++;
+            index += 2;
+        } else if (strcmp(argv[index], "--tmp") == 0 && index + 1 < argc) {
+            /* Filesystem temporário com limite: tmpfs em /tmp que
+               nasce e morre com a execução, teto em bytes. */
+            unsigned long size = 0;
+            if (mount_count >= 64 ||
+                parse_unsigned(argv[index + 1], &size) != 0 || size == 0) {
+                fprintf(stderr, "grifo-sandbox: --tmp precisa de BYTES\n");
+                return 2;
+            }
+            mounts[mount_count].type = GS_FILESYSTEM_MOUNT_TMPFS;
+            mounts[mount_count].source = NULL;
+            mounts[mount_count].destination = "tmp";
             mounts[mount_count].size_limit_bytes = size;
             mounts[mount_count].flags = 0;
             mount_count++;
