@@ -547,6 +547,9 @@ static int command_run(int argc, char **argv)
     size_t extra_env_count = 0;
     const char *rootfs = NULL;
     const char *distro = NULL;
+    const char *catalog_path = NULL;
+    const char *tool_name = NULL;
+    static char catalog_distro[4096];
     static char environment_rootfs[1024];
     static char distro_entry[256];
     gs_filesystem_mount_t mounts[64];
@@ -648,6 +651,12 @@ static int command_run(int argc, char **argv)
         } else if (strcmp(argv[index], "--distro") == 0 && index + 1 < argc) {
             distro = argv[index + 1];
             index += 2;
+        } else if (strcmp(argv[index], "--catalog") == 0 && index + 1 < argc) {
+            catalog_path = argv[index + 1];
+            index += 2;
+        } else if (strcmp(argv[index], "--tool") == 0 && index + 1 < argc) {
+            tool_name = argv[index + 1];
+            index += 2;
         } else if (strcmp(argv[index], "--environment") == 0 && index + 1 < argc) {
             environment_dir = argv[index + 1];
             snprintf(environment_rootfs, sizeof(environment_rootfs),
@@ -746,6 +755,30 @@ static int command_run(int argc, char **argv)
             print_usage(stderr);
             return 2;
         }
+    }
+    if (catalog_path != NULL && tool_name != NULL) {
+        sqlite3 *db;
+        sqlite3_stmt *stmt;
+        int found = 0;
+        if (sqlite3_open(catalog_path, &db) != SQLITE_OK)
+            return 126;
+        sqlite3_prepare_v2(db,
+            "SELECT path FROM distributions WHERE name=?1"
+            " ORDER BY version DESC LIMIT 1;", -1, &stmt, NULL);
+        sqlite3_bind_text(stmt, 1, tool_name, -1, SQLITE_TRANSIENT);
+        if (sqlite3_step(stmt) == SQLITE_ROW) {
+            snprintf(catalog_distro, sizeof(catalog_distro), "%s",
+                     sqlite3_column_text(stmt, 0));
+            found = 1;
+        }
+        sqlite3_finalize(stmt);
+        sqlite3_close(db);
+        if (!found) {
+            fprintf(stderr, "grifo-sandbox: ferramenta fora do catalogo: %s\n",
+                    tool_name);
+            return 126;
+        }
+        distro = catalog_distro;
     }
     if (distro != NULL) {
         /* Distribuição só executa verificada: manifesto e hash da
