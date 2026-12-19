@@ -325,5 +325,6 @@ scripts/build-python-distro.sh  # python3 + biblioteca padrão
 ```
 
 Provado: GCC compilou dentro da caixa e o programa retornou 42;
-Python imprimiu 42. Rust aguarda máquina com toolchain instalada
-para a mesma prova.
+Python imprimiu 42; Rust 1.100.1 compilou dentro da caixa
+(`rustc work/prova.rs`, com cc/ld da receita e PATH=/usr/bin:/bin)
+e o programa imprimiu 42.
