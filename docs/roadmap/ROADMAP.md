@@ -49,7 +49,7 @@
 - [x] Adicionar opções explícitas de ambiente (`envp`) e stdin (herdado, `/dev/null` ou descritor fornecido); herança permanece padrão por compatibilidade e os testes cobrem ambiente controlado e EOF via `/dev/null`.
 - [~] Tornar o perfil seguro padrão explícito no ciclo de vida do Sandbox: CLI já nasce seguro (ambiente filtrado, stdin /dev/null, no_new_privs + capabilities, herança só opt-in); a API de baixo nível ainda preserva herança quando não configurada.
 - [ ] Endurecer a fase pré-exec e auditar descritores temporários herdados durante a preparação.
-- [ ] Testes negativos de isolamento e acesso ao host.
+- [~] Testes negativos de isolamento e acesso ao host: `tests/test_negative_isolation.sh` prova arquivo do host invisível, `..` sem escape, segredo de ambiente sem vazamento e escrita contida; matriz privilegiada completa ainda pendente.
 
 ## Etapa 3 — API e ambientes persistentes
 - [x] Definir CLI/terminal como cliente oficial da API/runtime: `src/cli/main.c` com `run`/`version`/`help` sobre a API pública (ver [CLI](../modules/CLI.md)).
