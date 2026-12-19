@@ -71,7 +71,7 @@
 ## Etapa 5 — Compartilhamento
 - [x] Identidade de clientes: `client add` gera token, arquivo guarda só SHA-256; API local autenticada por socket Unix (`serve`/`api`).
 - [~] Permissões de leitura, execução e escrita: `--permission read|execute|write`, leitura não executa, escrita só do dono do ambiente; conflito de edição pendente.
-- [ ] Proteção contra conflitos de edição.
+- [x] Proteção contra conflitos de edição: `env lock|unlock DIR CLIENTE`, um escritor por vez, escrita recusada enquanto outro cliente segura o lock.
 - [~] Auditoria por cliente e ambiente: journal registra cliente e permissão por execução; consulta por cliente/ambiente pendente.
 
 ## Etapa 6 — Ambientes de desenvolvimento

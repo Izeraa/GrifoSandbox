@@ -30,6 +30,7 @@
 #include <errno.h>
 #include <dirent.h>
 #include <sys/socket.h>
+#include <fcntl.h>
 #include <sys/un.h>
 
 static void print_usage(FILE *out)
@@ -407,6 +408,41 @@ static int env_command(int argc, char **argv)
     if (argc < 4) {
         print_usage(stderr);
         return 2;
+    }
+    if ((strcmp(argv[2], "lock") == 0 || strcmp(argv[2], "unlock") == 0) &&
+        argc >= 5) {
+        /* Proteção contra conflito de edição: um escritor por vez.
+           O lock é arquivo criado com O_EXCL; só quem travou destrava. */
+        char lock_path[1024];
+        snprintf(lock_path, sizeof(lock_path), "%s/grifo-lock.txt", argv[3]);
+        if (strcmp(argv[2], "lock") == 0) {
+            int fd = open(lock_path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+            if (fd < 0) {
+                fprintf(stderr, "grifo-sandbox: ambiente travado: %s\n", argv[3]);
+                return 126;
+            }
+            (void)!write(fd, argv[4], strlen(argv[4]));
+            close(fd);
+            printf("ambiente travado por %s\n", argv[4]);
+            return 0;
+        }
+        {
+            char holder[128] = "";
+            FILE *lock_file = fopen(lock_path, "r");
+            if (lock_file != NULL) {
+                if (fgets(holder, sizeof(holder), lock_file) == NULL)
+                    holder[0] = '\0';
+                fclose(lock_file);
+            }
+            if (strcmp(holder, argv[4]) != 0) {
+                fprintf(stderr,
+                        "grifo-sandbox: destrave recusado, lock de %s\n", holder);
+                return 126;
+            }
+            unlink(lock_path);
+            printf("ambiente destravado\n");
+            return 0;
+        }
     }
     if (strcmp(argv[2], "remove") == 0) {
         /* Limpeza só apaga ambiente nosso: sem o marcador, recusa.
@@ -904,6 +940,25 @@ static int command_run(int argc, char **argv)
                 }
             }
             fclose(marker_file);
+        }
+        {
+            char lock_path[1024], holder[128] = "";
+            FILE *lock_file;
+            snprintf(lock_path, sizeof(lock_path),
+                     "%s/grifo-lock.txt", environment_dir);
+            lock_file = fopen(lock_path, "r");
+            if (lock_file != NULL) {
+                if (fgets(holder, sizeof(holder), lock_file) == NULL)
+                    holder[0] = '\0';
+                fclose(lock_file);
+            }
+            if (holder[0] != '\0' &&
+                (client == NULL || strcmp(client, holder) != 0)) {
+                fprintf(stderr,
+                        "grifo-sandbox: escrita recusada, ambiente travado por %s\n",
+                        holder);
+                return 126;
+            }
         }
         if (owner[0] != '\0' &&
             (client == NULL || strcmp(client, owner) != 0)) {
