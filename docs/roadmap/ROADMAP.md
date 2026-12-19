@@ -86,11 +86,11 @@
 - [ ] Definir contrato e responsabilidades do Distribution Manager.
 - [ ] Escolher estratégia ZIP segura e documentar dependências.
 - [ ] Definir schema SQLite para catálogo, versões, caminhos, backups e operações.
-- [ ] Implementar cadastro e consulta de distribuições.
-- [ ] Implementar verificação de integridade dos backups.
+- [x] Implementar cadastro e consulta de distribuições: manifesto `grifo-distribution.txt`, `gs_distribution_register/inspect/list`, CLI `distro register|list`, teste `test_distribution` na suíte.
+- [x] Implementar verificação de integridade dos backups: SHA-256 próprio da entrada, `gs_distribution_verify`, backup/restauração verificados antes e depois, symlinks recusados.
 - [ ] Implementar preparação e restauração segura do ambiente de trabalho.
 - [ ] Garantir que restauração não afete arquivos dos projetos do usuário.
-- [ ] Integrar com Filesystem Manager e Process Manager por contratos explícitos.
+- [~] Integrar com Filesystem Manager e Process Manager por contratos explícitos: `run --distro DIR` verifica e executa a entrada com rootfs/pivot; contrato de biblioteca dedicado ainda pendente.
 - [ ] Testar cada distribuição por plataforma, arquitetura e versão.
 
 ## Etapa 8 — Dependency Manager
