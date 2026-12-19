@@ -43,3 +43,16 @@ perfil `minimal` sobre `/bin/true` e user namespace com `id`
 mostrando uid=0 dentro. Ainda faltam: filesystem/rootfs e cgroup no
 CLI, ambientes persistentes e o executável `.bin` a partir do mesmo
 ponto de entrada.
+
+## Padrão seguro
+
+O `run` nasce seguro, sem herança silenciosa:
+
+- ambiente filtrado para `PATH`, `LANG`, `LC_ALL` e `TZ` — segredos
+  do processo pai não vazam para o comando;
+- stdin em `/dev/null`;
+- `no_new_privs` e capabilities removidas, mesmo sem `--security`.
+
+Herança é opt-in nomeado: `--inherit-env`, `--inherit-stdin`, e
+variáveis individuais com `--env NOME=valor`. `--security` explícito
+substitui o padrão de security, nunca o enfraquece em silêncio.

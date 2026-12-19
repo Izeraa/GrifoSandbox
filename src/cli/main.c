@@ -31,7 +31,11 @@ static void print_usage(FILE *out)
         "  grifo-sandbox run [--timeout MS] [--max-output BYTES] [--cwd DIR]\n"
         "                    [--namespace mount,network,ipc,uts,pid] [--user-namespace]\n"
         "                    [--security minimal|no-new-privs,drop-capabilities,seccomp-denylist,seccomp-allowlist]\n"
-        "                    [--json] -- comando [args...]\n"
+        "                    [--json] [--inherit-env] [--inherit-stdin] [--env NOME=valor] -- comando [args...]\n"
+        "\n"
+        "Padrão seguro: ambiente filtrado (PATH, LANG, LC_ALL, TZ), stdin em\n"
+        "/dev/null, no_new_privs e capabilities removidas. Herança só com\n"
+        "--inherit-env/--inherit-stdin explícitos.\n"
         "  grifo-sandbox version\n"
         "  grifo-sandbox help\n"
         "\n"
@@ -146,6 +150,10 @@ static int command_run(int argc, char **argv)
     gs_user_namespace_config_t user_namespace = GS_USER_NAMESPACE_CONFIG_INIT;
     int use_user_namespace = 0;
     int json = 0;
+    int inherit_env = 0;
+    int inherit_stdin = 0;
+    const char *extra_env[64];
+    size_t extra_env_count = 0;
     int index = 0;
     gs_process_spec_t spec;
     gs_process_result_t result;
@@ -187,6 +195,19 @@ static int command_run(int argc, char **argv)
                 return 2;
             }
             index += 2;
+        } else if (strcmp(argv[index], "--inherit-env") == 0) {
+            inherit_env = 1;
+            index += 1;
+        } else if (strcmp(argv[index], "--inherit-stdin") == 0) {
+            inherit_stdin = 1;
+            index += 1;
+        } else if (strcmp(argv[index], "--env") == 0 && index + 1 < argc) {
+            if (strchr(argv[index + 1], '=') == NULL || extra_env_count >= 64) {
+                fprintf(stderr, "grifo-sandbox: --env precisa de NOME=valor\n");
+                return 2;
+            }
+            extra_env[extra_env_count++] = argv[index + 1];
+            index += 2;
         } else if (strcmp(argv[index], "--json") == 0) {
             json = 1;
             index += 1;
@@ -207,12 +228,46 @@ static int command_run(int argc, char **argv)
     spec.working_directory = cwd;
     spec.timeout_ms = (unsigned int)timeout_ms;
     spec.max_output_bytes = (size_t)max_output;
-    spec.envp = NULL;
-    spec.stdin_mode = GS_PROCESS_STDIN_INHERIT;
+    /* Padrão seguro explícito: sem herança silenciosa. O ambiente é
+       filtrado para o mínimo de funcionamento; segredos do processo
+       pai não vazam para o comando. Herança é opt-in nomeado. */
+    {
+        static char path_env[4096];
+        static char lang_env[256];
+        static char lc_env[256];
+        static char tz_env[256];
+        static const char *filtered[68];
+        size_t count = 0;
+        size_t i;
+        const char *value;
+        if ((value = getenv("PATH")) != NULL) {
+            snprintf(path_env, sizeof(path_env), "PATH=%s", value);
+            filtered[count++] = path_env;
+        }
+        if ((value = getenv("LANG")) != NULL) {
+            snprintf(lang_env, sizeof(lang_env), "LANG=%s", value);
+            filtered[count++] = lang_env;
+        }
+        if ((value = getenv("LC_ALL")) != NULL) {
+            snprintf(lc_env, sizeof(lc_env), "LC_ALL=%s", value);
+            filtered[count++] = lc_env;
+        }
+        if ((value = getenv("TZ")) != NULL) {
+            snprintf(tz_env, sizeof(tz_env), "TZ=%s", value);
+            filtered[count++] = tz_env;
+        }
+        for (i = 0; i < extra_env_count; i++)
+            filtered[count++] = extra_env[i];
+        filtered[count] = NULL;
+        spec.envp = inherit_env ? NULL : filtered;
+    }
+    spec.stdin_mode = inherit_stdin ? GS_PROCESS_STDIN_INHERIT : GS_PROCESS_STDIN_DEV_NULL;
     spec.stdin_fd = -1;
+    if (security.flags == 0)
+        security.flags = GS_SECURITY_NO_NEW_PRIVS | GS_SECURITY_DROP_CAPABILITIES;
 
     memset(&result, 0, sizeof(result));
-    if (namespaces.flags != 0 || security.flags != 0 || use_user_namespace) {
+    { /* padrão seguro sempre passa pelo caminho com security */
         /* Isolamento pedido é obrigatório: se falhar, recusa.
            Nunca degrada para execução sem isolamento. */
         if (use_user_namespace) {
@@ -223,8 +278,6 @@ static int command_run(int argc, char **argv)
             &spec, NULL, &namespaces,
             use_user_namespace ? &user_namespace : NULL,
             &security, &result);
-    } else {
-        status = gs_process_run(&spec, &result);
     }
     if (status != GS_PROCESS_OK) {
         fprintf(stderr, "grifo-sandbox: %s\n", gs_process_status_string(status));
