@@ -6,7 +6,7 @@
 - [ ] Definir API e ciclo de vida dos ambientes.
 - [x] Documentar limites de segurança do Process Manager.
 - [ ] Definir semântica da pilha LIFO e concorrência.
-- [ ] Documentar dependências do Linux e permissões necessárias.
+- [x] Documentar dependências do Linux e permissões necessárias: `docs/REQUIREMENTS.md` por camada e `grifo-sandbox doctor` testando o host de verdade.
 
 ## Etapa 1 — Runtime mínimo
 - [x] Core e ciclo de vida inicial.

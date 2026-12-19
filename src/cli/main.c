@@ -45,6 +45,7 @@ static void print_usage(FILE *out)
         "  grifo-sandbox distro restore BACKUP DIR\n"
         "  grifo-sandbox env create DIR\n"
         "  grifo-sandbox env remove DIR\n"
+        "  grifo-sandbox doctor\n"
         "  grifo-sandbox run --environment DIR -- comando [args...]\n"
         "\n"
         "Padrão seguro: ambiente filtrado (PATH, LANG, LC_ALL, TZ), stdin em\n"
@@ -313,6 +314,47 @@ static int env_command(int argc, char **argv)
     }
     printf("ambiente ok: %s\n", argv[3]);
     return 0;
+}
+
+
+static int doctor_check(const char *name, const char *const *argv)
+{
+    gs_process_spec_t spec;
+    gs_process_result_t result;
+    gs_namespace_config_t namespaces = GS_NAMESPACE_CONFIG_INIT;
+    gs_security_config_t security = GS_SECURITY_CONFIG_INIT;
+    gs_user_namespace_config_t user_namespace = GS_USER_NAMESPACE_CONFIG_INIT;
+    int ok;
+    memset(&spec, 0, sizeof(spec));
+    spec.argv = argv;
+    spec.stdin_mode = GS_PROCESS_STDIN_DEV_NULL;
+    spec.stdin_fd = -1;
+    security.flags = GS_SECURITY_NO_NEW_PRIVS | GS_SECURITY_DROP_CAPABILITIES;
+    user_namespace.uid_outside = (uint32_t)getuid();
+    user_namespace.gid_outside = (uint32_t)getgid();
+    memset(&result, 0, sizeof(result));
+    ok = gs_process_run_with_security(&spec, NULL, &namespaces,
+                                      &user_namespace, &security,
+                                      &result) == GS_PROCESS_OK &&
+         result.exit_code == 0;
+    printf("%-22s %s\n", name, ok ? "ok" : "indisponivel");
+    gs_process_result_free(&result);
+    return ok;
+}
+
+static int doctor_command(void)
+{
+    static const char *const true_argv[] = {"/bin/true", NULL};
+    int all = 1;
+    printf("grifo-sandbox doctor (teste real em processo descartavel)\n");
+    all &= doctor_check("user-namespace", true_argv);
+    printf("%-22s %s\n", "cgroup-v2",
+           access("/sys/fs/cgroup/cgroup.controllers", F_OK) == 0
+               ? "presente (delegacao nao provada)"
+               : "indisponivel");
+    printf("%-22s %s\n", "procfs",
+           access("/proc/self/fd", F_OK) == 0 ? "ok" : "indisponivel");
+    return all ? 0 : 126;
 }
 
 static int command_run(int argc, char **argv)
@@ -655,6 +697,8 @@ int main(int argc, char **argv)
         printf("grifo-sandbox %s\n", gs_version_string());
         return 0;
     }
+    if (strcmp(argv[1], "doctor") == 0)
+        return doctor_command();
     if (strcmp(argv[1], "env") == 0)
         return env_command(argc, argv);
     if (strcmp(argv[1], "distro") == 0)
