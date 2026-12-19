@@ -842,7 +842,7 @@ static int doctor_check(const char *name, const char *const *argv)
     return ok;
 }
 
-static int doctor_command(void)
+static int doctor_command(const char *journal_path)
 {
     static const char *const true_argv[] = {"/bin/true", NULL};
     int all = 1;
@@ -854,6 +854,16 @@ static int doctor_command(void)
                : "indisponivel");
     printf("%-22s %s\n", "procfs",
            access("/proc/self/fd", F_OK) == 0 ? "ok" : "indisponivel");
+    if (journal_path != NULL) {
+        char description[256];
+        snprintf(description, sizeof(description),
+                 "doctor user-namespace=%s cgroup-v2=%s procfs=%s",
+                 all ? "ok" : "recusado",
+                 access("/sys/fs/cgroup/cgroup.controllers", F_OK) == 0
+                     ? "presente" : "indisponivel",
+                 access("/proc/self/fd", F_OK) == 0 ? "ok" : "indisponivel");
+        (void)gs_journal_push(journal_path, "doctor", description, NULL);
+    }
     return all ? 0 : 126;
 }
 
@@ -1860,7 +1870,10 @@ int main(int argc, char **argv)
         return 0;
     }
     if (strcmp(argv[1], "doctor") == 0)
-        return doctor_command();
+        return doctor_command(argc >= 4 &&
+                                      strcmp(argv[2], "--journal") == 0
+                                  ? argv[3]
+                                  : NULL);
     if (strcmp(argv[1], "env") == 0)
         return env_command(argc, argv);
     if (strcmp(argv[1], "distro") == 0)
