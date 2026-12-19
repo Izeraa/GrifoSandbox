@@ -63,9 +63,9 @@
 - [~] Gestão de ciclo de vida e limpeza após falhas: `env create/remove` com marcador de segurança (sem marcador recusa, symlink nunca seguido) e limpeza do `.grifo-oldroot` provada após comando falhando; recuperação de crash do hospedeiro ainda pendente.
 
 ## Etapa 4 — SQLite próprio
-- [ ] Schema e migrações documentados.
-- [ ] Pilha LIFO transacional.
-- [ ] Registro de operações e resultados.
+- [~] Schema e migrações documentados: journal v1 em `docs/JOURNAL.md` com migração para o SQLite próprio desenhada; SQLite em si ainda pendente.
+- [~] Pilha LIFO transacional: `gs_journal_push/pop/peek` append-only com recuperação de linha parcial provada em `tests/test_journal.c`; concorrência entre escritores pendente.
+- [~] Registro de operações e resultados: journal registra estado e descrição por id sequencial; ligação automática com execuções pendente.
 - [ ] Testes de concorrência e recuperação.
 
 ## Etapa 5 — Compartilhamento
