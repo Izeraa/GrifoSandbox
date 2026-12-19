@@ -58,8 +58,8 @@ RELATIVE_NEEDED_ROOT := $(RELATIVE_NEEDED_DIR)/bin/test_relative_needed
 TEST_DEPENDENCY_RELATIVE_NEEDED := $(BUILD_DIR)/test_dependency_relative_needed
 CONTEXT_CYCLE_DIR := $(EDGE_FIXTURE_DIR)/context_cycle
 CONTEXT_CYCLE_ROOT := $(CONTEXT_CYCLE_DIR)/bin/test_context_cycle_tree
-SOURCES := src/core/runtime.c src/runtime/process.c src/runtime/resource.c src/runtime/namespace.c src/runtime/user_namespace.c src/runtime/filesystem.c src/runtime/fd_manager.c src/runtime/security.c src/runtime/pid_manager.c src/runtime/dependency.c
-OBJECTS := $(BUILD_DIR)/runtime.o $(BUILD_DIR)/process.o $(BUILD_DIR)/resource.o $(BUILD_DIR)/namespace.o $(BUILD_DIR)/user_namespace.o $(BUILD_DIR)/filesystem.o $(BUILD_DIR)/fd_manager.o $(BUILD_DIR)/security.o $(BUILD_DIR)/pid_manager.o $(BUILD_DIR)/dependency.o
+SOURCES := src/core/runtime.c src/runtime/process.c src/runtime/resource.c src/runtime/namespace.c src/runtime/user_namespace.c src/runtime/filesystem.c src/runtime/fd_manager.c src/runtime/security.c src/runtime/pid_manager.c src/runtime/dependency.c src/runtime/distribution.c
+OBJECTS := $(BUILD_DIR)/runtime.o $(BUILD_DIR)/process.o $(BUILD_DIR)/resource.o $(BUILD_DIR)/namespace.o $(BUILD_DIR)/user_namespace.o $(BUILD_DIR)/filesystem.o $(BUILD_DIR)/fd_manager.o $(BUILD_DIR)/security.o $(BUILD_DIR)/pid_manager.o $(BUILD_DIR)/dependency.o $(BUILD_DIR)/distribution.o
 
 .PHONY: all clean test
 
@@ -96,6 +96,9 @@ $(BUILD_DIR)/pid_manager.o: src/runtime/pid_manager.c include/grifo_sandbox/pid_
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/dependency.o: src/runtime/dependency.c include/grifo_sandbox/dependency.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/distribution.o: src/runtime/distribution.c include/grifo_sandbox/distribution.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
 $(LIB): $(OBJECTS)

@@ -21,6 +21,7 @@
 
 #include "grifo_sandbox/core.h"
 #include "grifo_sandbox/process.h"
+#include "grifo_sandbox/distribution.h"
 #include <unistd.h>
 
 static void print_usage(FILE *out)
@@ -34,6 +35,9 @@ static void print_usage(FILE *out)
         "                    [--rootfs DIR] [--bind ORIGEM:DESTINO[:rw]] [--tmpfs DESTINO:BYTES] [--mount-proc]\n"
         "                    [--cgroup-root DIR] [--memory-max BYTES] [--cpu-quota-us US]\n"
         "                    [--json] [--inherit-env] [--inherit-stdin] [--env NOME=valor] -- comando [args...]\n"
+        "  grifo-sandbox distro register DIR NOME VERSAO ENTRADA [process|debian]\n"
+        "  grifo-sandbox distro list CATALOGO\n"
+        "  grifo-sandbox distro verify DIR\n"
         "\n"
         "Padrão seguro: ambiente filtrado (PATH, LANG, LC_ALL, TZ), stdin em\n"
         "/dev/null, no_new_privs e capabilities removidas. Herança só com\n"
@@ -140,6 +144,63 @@ static void print_json_string(const char *data, size_t size)
         else putchar(c);
     }
     putchar('"');
+}
+
+
+static void distro_print(const char *directory,
+                         const gs_distribution_info_t *info, void *context)
+{
+    (void)context;
+    printf("%s %s %s/%s %s %s\n", info->name, info->version,
+           info->platform, info->architecture,
+           info->kind == GS_DISTRIBUTION_KIND_DEBIAN ? "debian" : "process",
+           directory);
+}
+
+static int distro_command(int argc, char **argv)
+{
+    if (argc >= 7 && strcmp(argv[2], "register") == 0) {
+        gs_distribution_info_t info;
+        gs_distribution_status_t status;
+        memset(&info, 0, sizeof(info));
+        snprintf(info.name, sizeof(info.name), "%s", argv[4]);
+        snprintf(info.version, sizeof(info.version), "%s", argv[5]);
+        snprintf(info.platform, sizeof(info.platform), "linux");
+        snprintf(info.architecture, sizeof(info.architecture), "x86_64");
+        snprintf(info.entry, sizeof(info.entry), "%s", argv[6]);
+        info.kind = argc >= 8 && strcmp(argv[7], "debian") == 0
+            ? GS_DISTRIBUTION_KIND_DEBIAN : GS_DISTRIBUTION_KIND_PROCESS;
+        status = gs_distribution_register(argv[3], &info);
+        if (status != GS_DISTRIBUTION_OK) {
+            fprintf(stderr, "grifo-sandbox: registro recusado: %s\n",
+                    gs_distribution_status_string(status));
+            return 126;
+        }
+        printf("registrada: %s %s\n", info.name, info.version);
+        return 0;
+    }
+    if (argc >= 4 && strcmp(argv[2], "list") == 0) {
+        gs_distribution_status_t status =
+            gs_distribution_list(argv[3], distro_print, NULL);
+        if (status != GS_DISTRIBUTION_OK) {
+            fprintf(stderr, "grifo-sandbox: catalogo recusado: %s\n",
+                    gs_distribution_status_string(status));
+            return 126;
+        }
+        return 0;
+    }
+    if (argc >= 4 && strcmp(argv[2], "verify") == 0) {
+        gs_distribution_status_t status = gs_distribution_verify(argv[3]);
+        if (status != GS_DISTRIBUTION_OK) {
+            fprintf(stderr, "grifo-sandbox: integridade recusada: %s\n",
+                    gs_distribution_status_string(status));
+            return 126;
+        }
+        printf("integridade ok: %s\n", argv[3]);
+        return 0;
+    }
+    print_usage(stderr);
+    return 2;
 }
 
 static int command_run(int argc, char **argv)
@@ -427,6 +488,8 @@ int main(int argc, char **argv)
         printf("grifo-sandbox %s\n", gs_version_string());
         return 0;
     }
+    if (strcmp(argv[1], "distro") == 0)
+        return distro_command(argc, argv);
     if (strcmp(argv[1], "run") == 0) {
         int exit_code;
         if (gs_runtime_init(&runtime) != GS_OK) {

@@ -1,6 +1,22 @@
 # Distribution Manager
 
-**Estado:** proposta arquitetural. Ainda não implementado.
+**Estado:** primeiro degrau implementado — catálogo por manifesto
+com integridade SHA-256; restante desta proposta continua futuro.
+
+Implementado: `include/grifo_sandbox/distribution.h` e
+`src/runtime/distribution.c` (SHA-256 próprio, sem dependência).
+Cada distribuição é um diretório com `grifo-distribution.txt`
+(nome, versão, plataforma, arquitetura, tipo process/debian, arquivo
+de entrada e SHA-256 da entrada gravado no registro). API:
+`gs_distribution_register`, `gs_distribution_inspect`,
+`gs_distribution_verify` (recalcula o hash; divergência recusa) e
+`gs_distribution_list`. CLI oficial:
+`grifo-sandbox distro register DIR NOME VERSAO ENTRADA [process|debian]`,
+`distro list CATALOGO`, `distro verify DIR`.
+Provado: registro, listagem, verificação com hash idêntico ao
+`sha256sum` do sistema e recusa após adulterar um byte da entrada.
+Ainda não: backup/restauração, SQLite, download/preparação e
+integração Debian/APT.
 
 ## 1. Objetivo
 
