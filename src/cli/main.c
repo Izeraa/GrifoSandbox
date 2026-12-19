@@ -24,6 +24,7 @@
 #include "grifo_sandbox/distribution.h"
 #include "grifo_sandbox/dependency.h"
 #include "grifo_sandbox/journal.h"
+#include <sqlite3.h>
 #include <unistd.h>
 #include <sys/stat.h>
 #include <errno.h>
@@ -206,6 +207,61 @@ static int distro_command(int argc, char **argv)
             return 126;
         }
         printf("registrada: %s %s\n", info.name, info.version);
+        return 0;
+    }
+    if (argc >= 5 && strcmp(argv[2], "catalog-add") == 0) {
+        /* Catálogo SQLite das falsas distros (Etapa 7): nome, versão,
+           tipo, entrada, hash e caminho, só de distro verificada. */
+        gs_distribution_info_t info;
+        sqlite3 *db;
+        sqlite3_stmt *stmt;
+        if (gs_distribution_verify(argv[4]) != GS_DISTRIBUTION_OK ||
+            gs_distribution_inspect(argv[4], &info) != GS_DISTRIBUTION_OK) {
+            fprintf(stderr, "grifo-sandbox: distribuicao recusada: %s\n", argv[4]);
+            return 126;
+        }
+        if (sqlite3_open(argv[3], &db) != SQLITE_OK)
+            return 126;
+        sqlite3_exec(db,
+            "CREATE TABLE IF NOT EXISTS distributions("
+            "name TEXT, version TEXT, kind TEXT, entry TEXT,"
+            "entry_sha256 TEXT, path TEXT, PRIMARY KEY(name, version));",
+            NULL, NULL, NULL);
+        sqlite3_prepare_v2(db,
+            "INSERT OR REPLACE INTO distributions VALUES(?1,?2,?3,?4,?5,?6);",
+            -1, &stmt, NULL);
+        sqlite3_bind_text(stmt, 1, info.name, -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 2, info.version, -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 3,
+            info.kind == GS_DISTRIBUTION_KIND_DEBIAN ? "debian" : "process",
+            -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 4, info.entry, -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 5, info.entry_sha256, -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 6, argv[4], -1, SQLITE_TRANSIENT);
+        sqlite3_step(stmt);
+        sqlite3_finalize(stmt);
+        sqlite3_close(db);
+        printf("catalogada: %s %s\n", info.name, info.version);
+        return 0;
+    }
+    if (argc >= 4 && strcmp(argv[2], "catalog-list") == 0) {
+        sqlite3 *db;
+        sqlite3_stmt *stmt;
+        if (sqlite3_open(argv[3], &db) != SQLITE_OK)
+            return 126;
+        if (sqlite3_prepare_v2(db,
+                "SELECT name,version,kind,path FROM distributions"
+                " ORDER BY name,version;", -1, &stmt, NULL) != SQLITE_OK) {
+            sqlite3_close(db);
+            return 126;
+        }
+        while (sqlite3_step(stmt) == SQLITE_ROW)
+            printf("%s %s %s %s\n", sqlite3_column_text(stmt, 0),
+                   sqlite3_column_text(stmt, 1),
+                   sqlite3_column_text(stmt, 2),
+                   sqlite3_column_text(stmt, 3));
+        sqlite3_finalize(stmt);
+        sqlite3_close(db);
         return 0;
     }
     if (argc >= 4 && strcmp(argv[2], "list") == 0) {
