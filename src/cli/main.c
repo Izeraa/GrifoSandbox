@@ -306,13 +306,11 @@ static int zip_pack_tree(FILE *zip, const char *root, const char *relative)
     return 0;
 }
 
-static int distro_pack(const char *directory, const char *zip_path)
+static int zip_pack_directory(const char *directory, const char *zip_path)
 {
     FILE *zip;
     long central_start;
     int i;
-    if (gs_distribution_verify(directory) != GS_DISTRIBUTION_OK)
-        return 126;
     zip = fopen(zip_path, "wb");
     if (zip == NULL)
         return 126;
@@ -359,6 +357,13 @@ static int distro_pack(const char *directory, const char *zip_path)
     return 0;
 }
 
+static int distro_pack(const char *directory, const char *zip_path)
+{
+    if (gs_distribution_verify(directory) != GS_DISTRIBUTION_OK)
+        return 126;
+    return zip_pack_directory(directory, zip_path);
+}
+
 static uint16_t zip_read16(const unsigned char *p)
 {
     return (uint16_t)(p[0] | (p[1] << 8));
@@ -370,7 +375,7 @@ static uint32_t zip_read32(const unsigned char *p)
            ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
-static int distro_unpack(const char *zip_path, const char *directory)
+static int zip_unpack_directory(const char *zip_path, const char *directory)
 {
     FILE *zip = fopen(zip_path, "rb");
     unsigned char *data;
@@ -425,11 +430,18 @@ static int distro_unpack(const char *zip_path, const char *directory)
         offset += 30 + name_len + extra_len + file_size;
     }
     free(data);
+    printf("extraido novo: %s\n", directory);
+    return 0;
+}
+
+static int distro_unpack(const char *zip_path, const char *directory)
+{
+    if (zip_unpack_directory(zip_path, directory) != 0)
+        return 126;
     if (gs_distribution_verify(directory) != GS_DISTRIBUTION_OK) {
         fprintf(stderr, "grifo-sandbox: pacote recusado apos extrair\n");
         return 126;
     }
-    printf("extraido novo: %s\n", directory);
     return 0;
 }
 
@@ -657,6 +669,25 @@ static int env_command(int argc, char **argv)
     if (argc < 4) {
         print_usage(stderr);
         return 2;
+    }
+    if (strcmp(argv[2], "snapshot") == 0 && argc >= 5) {
+        char marker_path[1024];
+        snprintf(marker_path, sizeof(marker_path),
+                 "%s/grifo-environment.txt", argv[3]);
+        if (access(marker_path, F_OK) != 0)
+            return 126;
+        return zip_pack_directory(argv[3], argv[4]);
+    }
+    if (strcmp(argv[2], "restore") == 0 && argc >= 5) {
+        char marker_path[1024];
+        if (zip_unpack_directory(argv[3], argv[4]) != 0)
+            return 126;
+        snprintf(marker_path, sizeof(marker_path),
+                 "%s/grifo-environment.txt", argv[4]);
+        if (access(marker_path, F_OK) != 0)
+            return 126;
+        printf("ambiente restaurado: %s\n", argv[4]);
+        return 0;
     }
     if ((strcmp(argv[2], "lock") == 0 || strcmp(argv[2], "unlock") == 0) &&
         argc >= 5) {
