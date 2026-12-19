@@ -58,9 +58,9 @@
 - [x] Definir saída estruturada para automação, códigos de saída e contrato de erros: códigos de saída definidos no CLI (124 timeout, 128+sinal, 2 uso) e envelope JSON de resultado no `run --json` com `schema_version` e schema formal em `docs/schema/run-result.schema.json`.
 - [x] Testar equivalência de comportamento entre chamada direta, `.sh` e binário nativo: `tests/test_sh_equivalence.sh` compara envelope JSON e código de saída dos três caminhos.
 - [ ] API local autenticada/autorizada.
-- [~] Ambientes que sobrevivem entre chamadas: `env create DIR` + `run --environment DIR` com rootfs persistente provado entre duas chamadas; ciclo de vida completo e limpeza ainda pendentes.
+- [~] Ambientes que sobrevivem entre chamadas: `env create DIR` + `run --environment DIR` com rootfs persistente provado entre duas chamadas; ciclo de vida básico provado, recuperação de crash ainda pendente.
 - [x] Filesystem temporário com limites: `run --tmp BYTES` monta tmpfs limitado em /tmp, nasce e morre com a execução; limite provado com I/O error ao estourar.
-- [ ] Gestão de ciclo de vida e limpeza após falhas.
+- [~] Gestão de ciclo de vida e limpeza após falhas: `env create/remove` com marcador de segurança (sem marcador recusa, symlink nunca seguido) e limpeza do `.grifo-oldroot` provada após comando falhando; recuperação de crash do hospedeiro ainda pendente.
 
 ## Etapa 4 — SQLite próprio
 - [ ] Schema e migrações documentados.

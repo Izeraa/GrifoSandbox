@@ -25,6 +25,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <errno.h>
+#include <dirent.h>
 
 static void print_usage(FILE *out)
 {
@@ -43,6 +44,7 @@ static void print_usage(FILE *out)
         "  grifo-sandbox distro backup DIR BACKUP\n"
         "  grifo-sandbox distro restore BACKUP DIR\n"
         "  grifo-sandbox env create DIR\n"
+        "  grifo-sandbox env remove DIR\n"
         "  grifo-sandbox run --environment DIR -- comando [args...]\n"
         "\n"
         "Padrão seguro: ambiente filtrado (PATH, LANG, LC_ALL, TZ), stdin em\n"
@@ -231,6 +233,34 @@ static int distro_command(int argc, char **argv)
     return 2;
 }
 
+static int remove_tree(const char *path)
+{
+    struct stat st;
+    if (lstat(path, &st) != 0)
+        return -1;
+    if (S_ISDIR(st.st_mode)) {
+        DIR *dir = opendir(path);
+        struct dirent *entry;
+        if (dir == NULL)
+            return -1;
+        while ((entry = readdir(dir)) != NULL) {
+            char child[1024];
+            if (strcmp(entry->d_name, ".") == 0 ||
+                strcmp(entry->d_name, "..") == 0)
+                continue;
+            snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
+            if (remove_tree(child) != 0) {
+                closedir(dir);
+                return -1;
+            }
+        }
+        closedir(dir);
+        return rmdir(path);
+    }
+    /* Symlink é apagado como link, nunca seguido. */
+    return unlink(path);
+}
+
 static int env_command(int argc, char **argv)
 {
     /* Ambiente persistente: diretório com rootfs/ próprio que
@@ -238,7 +268,31 @@ static int env_command(int argc, char **argv)
     char rootfs[1024];
     char marker[1024];
     FILE *file;
-    if (argc < 4 || strcmp(argv[2], "create") != 0) {
+    if (argc < 4) {
+        print_usage(stderr);
+        return 2;
+    }
+    if (strcmp(argv[2], "remove") == 0) {
+        /* Limpeza só apaga ambiente nosso: sem o marcador, recusa.
+           Diretório do usuário nunca é removido por engano. */
+        char marker_path[1024];
+        struct stat st;
+        snprintf(marker_path, sizeof(marker_path),
+                 "%s/grifo-environment.txt", argv[3]);
+        if (stat(marker_path, &st) != 0 || !S_ISREG(st.st_mode)) {
+            fprintf(stderr,
+                    "grifo-sandbox: remocao recusada, nao e ambiente: %s\n",
+                    argv[3]);
+            return 126;
+        }
+        if (remove_tree(argv[3]) != 0) {
+            fprintf(stderr, "grifo-sandbox: remocao falhou: %s\n", argv[3]);
+            return 126;
+        }
+        printf("ambiente removido: %s\n", argv[3]);
+        return 0;
+    }
+    if (strcmp(argv[2], "create") != 0) {
         print_usage(stderr);
         return 2;
     }
