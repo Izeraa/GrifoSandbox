@@ -328,3 +328,16 @@ Provado: GCC compilou dentro da caixa e o programa retornou 42;
 Python imprimiu 42; Rust 1.100.1 compilou dentro da caixa
 (`rustc work/prova.rs`, com cc/ld da receita e PATH=/usr/bin:/bin)
 e o programa imprimiu 42.
+
+## Debian, a falsa distro especial
+
+`scripts/build-debian-distro.sh` baixa o rootfs oficial do Debian
+bookworm (imagem LXC, SHA-256 conferido contra o SHA256SUMS da
+origem), extrai para a pasta e registra como `kind=debian`, entrada
+`bin/bash`. É a exceção consciente: ambiente Linux geral, com APT
+funcionando só lá dentro — provado instalando o pacote `hello` de
+dentro da caixa. Ajustes da receita: `APT::Sandbox::User "root"`
+(user namespace mapeia um uid só, o `_apt` não existe lá dentro) e
+`resolv.conf` real no lugar do symlink para o systemd. Rede continua
+sendo decisão de quem executa: sem namespace de rede ela é a do
+host; com `--namespace network`, o Debian fica sem rede.
