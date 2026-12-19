@@ -970,9 +970,11 @@ static int command_run(int argc, char **argv)
     memset(&result, 0, sizeof(result));
     if (journal_path != NULL) {
         char description[256];
-        snprintf(description, sizeof(description), "run client=%s permission=%s %s",
+        snprintf(description, sizeof(description),
+                 "run client=%s permission=%s environment=%s %s",
                  client != NULL ? client : "-",
                  permission != NULL ? permission : "-",
+                 environment_dir != NULL ? environment_dir : "-",
                  spec.argv != NULL && spec.argv[0] != NULL ? spec.argv[0] : "?");
         if (gs_journal_push(journal_path, "started", description, NULL) !=
             GS_JOURNAL_OK) {
@@ -1061,8 +1063,11 @@ static int command_run(int argc, char **argv)
 
     if (journal_path != NULL) {
         char description[256];
-        snprintf(description, sizeof(description), "run client=%s %s exit=%d",
+        snprintf(description, sizeof(description),
+                 "run client=%s permission=%s environment=%s %s exit=%d",
                  client != NULL ? client : "-",
+                 permission != NULL ? permission : "-",
+                 environment_dir != NULL ? environment_dir : "-",
                  spec.argv != NULL && spec.argv[0] != NULL ? spec.argv[0] : "?",
                  exit_code);
         (void)gs_journal_push(journal_path,
@@ -1078,6 +1083,40 @@ static int journal_command(int argc, char **argv)
 {
     gs_journal_entry_t entry;
     gs_journal_status_t status;
+    if (argc >= 4 && strcmp(argv[2], "audit") == 0) {
+        /* Auditoria por cliente e ambiente: lê o journal inteiro sem
+           consumir, filtra por client=/environment= quando pedidos. */
+        FILE *file = fopen(argv[3], "r");
+        char line[1024];
+        const char *client_filter = NULL;
+        const char *env_filter = NULL;
+        int i;
+        if (file == NULL)
+            return 126;
+        for (i = 4; i + 1 < argc; i += 2) {
+            if (strcmp(argv[i], "--client") == 0) client_filter = argv[i + 1];
+            else if (strcmp(argv[i], "--environment") == 0) env_filter = argv[i + 1];
+            else return 2;
+        }
+        while (fgets(line, sizeof(line), file) != NULL) {
+            char needle[256];
+            if (strstr(line, "\tconsumed\t") != NULL)
+                continue;
+            if (client_filter != NULL) {
+                snprintf(needle, sizeof(needle), "client=%s ", client_filter);
+                if (strstr(line, needle) == NULL)
+                    continue;
+            }
+            if (env_filter != NULL) {
+                snprintf(needle, sizeof(needle), "environment=%s ", env_filter);
+                if (strstr(line, needle) == NULL)
+                    continue;
+            }
+            fputs(line, stdout);
+        }
+        fclose(file);
+        return 0;
+    }
     if (argc != 4 || (strcmp(argv[2], "peek") != 0 &&
                       strcmp(argv[2], "pop") != 0)) {
         fprintf(stderr, "uso: grifo-sandbox journal peek|pop ARQUIVO\n");

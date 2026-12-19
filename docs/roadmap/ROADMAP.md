@@ -70,9 +70,9 @@
 
 ## Etapa 5 — Compartilhamento
 - [x] Identidade de clientes: `client add` gera token, arquivo guarda só SHA-256; API local autenticada por socket Unix (`serve`/`api`).
-- [~] Permissões de leitura, execução e escrita: `--permission read|execute|write`, leitura não executa, escrita só do dono do ambiente; conflito de edição pendente.
+- [x] Permissões de leitura, execução e escrita: `--permission read|execute|write`, leitura não executa, escrita só do dono e sem lock de outro cliente.
 - [x] Proteção contra conflitos de edição: `env lock|unlock DIR CLIENTE`, um escritor por vez, escrita recusada enquanto outro cliente segura o lock.
-- [~] Auditoria por cliente e ambiente: journal registra cliente e permissão por execução; consulta por cliente/ambiente pendente.
+- [x] Auditoria por cliente e ambiente: journal registra cliente, permissão e ambiente; `journal audit ARQUIVO [--client NOME] [--environment DIR]` consulta sem consumir.
 
 ## Etapa 6 — Ambientes de desenvolvimento
 - [~] Ambientes reproduzíveis: `env create DIR --distro DISTRO` copia falsa distro verificada e declara nome/versão/hash no marcador; C/C++ via GCC e Rust provados como falsas distros.
