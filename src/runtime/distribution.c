@@ -136,6 +136,22 @@ static int sha256_file_hex(const char *path, char hex[65])
     return 0;
 }
 
+void gs_sha256_hex(const char *text, char hex[65])
+{
+    static const char digits[] = "0123456789abcdef";
+    unsigned char digest[32];
+    sha256_t ctx;
+    int i;
+    sha256_init(&ctx);
+    sha256_update(&ctx, (const unsigned char *)text, strlen(text));
+    sha256_final(&ctx, digest);
+    for (i = 0; i < 32; i++) {
+        hex[i*2] = digits[digest[i] >> 4];
+        hex[i*2+1] = digits[digest[i] & 15];
+    }
+    hex[64] = '\0';
+}
+
 static int valid_field(const char *value, size_t max)
 {
     size_t i, length;

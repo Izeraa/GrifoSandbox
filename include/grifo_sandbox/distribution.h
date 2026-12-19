@@ -43,6 +43,9 @@ typedef struct gs_distribution_info {
     gs_distribution_kind_t kind;
 } gs_distribution_info_t;
 
+/* SHA-256 hex de um texto (64 chars + NUL). */
+void gs_sha256_hex(const char *text, char hex[65]);
+
 /* Registra: valida os campos, calcula o SHA-256 de directory/entry e
    grava o manifesto dentro do diretório. */
 gs_distribution_status_t gs_distribution_register(

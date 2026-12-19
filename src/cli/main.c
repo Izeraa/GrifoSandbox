@@ -471,6 +471,8 @@ static int doctor_command(void)
     return all ? 0 : 126;
 }
 
+static int client_authenticated(const char *clients_path,
+                                const char *client, const char *token);
 static int command_run(int argc, char **argv)
 {
     unsigned long timeout_ms = 0;
@@ -497,6 +499,8 @@ static int command_run(int argc, char **argv)
     const char *client = NULL;
     const char *permission = NULL;
     const char *environment_dir = NULL;
+    const char *clients_path = NULL;
+    const char *token = NULL;
     unsigned long memory_max = 0;
     unsigned long cpu_quota = 0;
     int index = 0;
@@ -521,6 +525,12 @@ static int command_run(int argc, char **argv)
                 fprintf(stderr, "grifo-sandbox: --max-output precisa de bytes\n");
                 return 2;
             }
+            index += 2;
+        } else if (strcmp(argv[index], "--clients") == 0 && index + 1 < argc) {
+            clients_path = argv[index + 1];
+            index += 2;
+        } else if (strcmp(argv[index], "--token") == 0 && index + 1 < argc) {
+            token = argv[index + 1];
             index += 2;
         } else if (strcmp(argv[index], "--client") == 0 && index + 1 < argc) {
             client = argv[index + 1];
@@ -777,6 +787,11 @@ static int command_run(int argc, char **argv)
         fprintf(stderr, "grifo-sandbox: permissão inválida: %s\n", permission);
         return 2;
     }
+    if (clients_path != NULL &&
+        !client_authenticated(clients_path, client, token)) {
+        fprintf(stderr, "grifo-sandbox: cliente não autenticado\n");
+        return 126;
+    }
     if (client != NULL && (permission == NULL ||
                            strcmp(permission, "read") == 0)) {
         fprintf(stderr, "grifo-sandbox: cliente %s sem permissão de execução\n",
@@ -962,6 +977,65 @@ static int deps_command(int argc, char **argv)
     return result.status == GS_DEP_READY ? 0 : 126;
 }
 
+/* Clientes autenticados: arquivo "nome:sha256(token)" por linha.
+   O token nunca é gravado; só o hash. */
+static int client_command(int argc, char **argv)
+{
+    FILE *file;
+    char hex[65];
+    if (argc != 5 || strcmp(argv[2], "add") != 0) {
+        fprintf(stderr, "uso: grifo-sandbox client add ARQUIVO NOME\n");
+        return 2;
+    }
+    {
+        unsigned char raw[24];
+        char token[49];
+        static const char digits[] = "0123456789abcdef";
+        FILE *urandom = fopen("/dev/urandom", "rb");
+        int i;
+        if (urandom == NULL || fread(raw, 1, sizeof(raw), urandom) != sizeof(raw))
+            return 126;
+        fclose(urandom);
+        for (i = 0; i < 24; i++) {
+            token[i*2] = digits[raw[i] >> 4];
+            token[i*2+1] = digits[raw[i] & 15];
+        }
+        token[48] = '\0';
+        gs_sha256_hex(token, hex);
+        file = fopen(argv[3], "a");
+        if (file == NULL)
+            return 126;
+        fprintf(file, "%s:%s\n", argv[4], hex);
+        fclose(file);
+        printf("token %s\n", token);
+        return 0;
+    }
+}
+
+static int client_authenticated(const char *clients_path,
+                                const char *client, const char *token)
+{
+    FILE *file = fopen(clients_path, "r");
+    char line[256], hex[65];
+    if (file == NULL || client == NULL || token == NULL)
+        return 0;
+    gs_sha256_hex(token, hex);
+    while (fgets(line, sizeof(line), file) != NULL) {
+        char *colon = strchr(line, ':');
+        if (colon == NULL)
+            continue;
+        *colon = '\0';
+        colon++;
+        colon[strcspn(colon, "\n")] = '\0';
+        if (strcmp(line, client) == 0 && strcmp(colon, hex) == 0) {
+            fclose(file);
+            return 1;
+        }
+    }
+    fclose(file);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     gs_runtime_t runtime = GS_RUNTIME_INITIALIZER;
@@ -980,6 +1054,8 @@ int main(int argc, char **argv)
         return env_command(argc, argv);
     if (strcmp(argv[1], "distro") == 0)
         return distro_command(argc, argv);
+    if (strcmp(argv[1], "client") == 0)
+        return client_command(argc, argv);
     if (strcmp(argv[1], "journal") == 0)
         return journal_command(argc, argv);
     if (strcmp(argv[1], "deps") == 0)
