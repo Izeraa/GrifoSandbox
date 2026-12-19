@@ -54,7 +54,7 @@
 ## Etapa 3 — API e ambientes persistentes
 - [x] Definir CLI/terminal como cliente oficial da API/runtime: `src/cli/main.c` com `run`/`version`/`help` sobre a API pública (ver [CLI](../modules/CLI.md)).
 - [ ] Definir interface de automação por scripts `.sh`, sem duplicar lógica do núcleo.
-- [ ] Gerar executável nativo `.bin` a partir do mesmo ponto de entrada do CLI.
+- [x] Gerar executável nativo `.bin` a partir do mesmo ponto de entrada do CLI: `make build/grifo-sandbox.bin`, ligação estática, roda dentro de rootfs/distribuição sem loader do host.
 - [~] Definir saída estruturada para automação, códigos de saída e contrato de erros: códigos de saída definidos no CLI (124 timeout, 128+sinal, 2 uso) e envelope JSON de resultado no `run --json`; schema formal ainda pendente.
 - [ ] Testar equivalência de comportamento entre chamada direta, `.sh` e binário nativo.
 - [ ] API local autenticada/autorizada.

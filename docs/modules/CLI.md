@@ -71,3 +71,10 @@ verifica manifesto e SHA-256 antes de qualquer processo nascer
 argumentos depois de `--` como argumentos da entrada. Provado com
 user namespace + pivot executando de dentro da distribuição e recusa
 após adulterar um byte.
+
+
+`make build/grifo-sandbox.bin` gera o executável nativo `.bin` do
+mesmo ponto de entrada, com ligação estática: roda dentro de um
+rootfs/distribuição sem depender do loader do host. Provado
+registrando o próprio `.bin` como distribuição e executando
+`run --distro` com `version` de dentro da raiz nova.

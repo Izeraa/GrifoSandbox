@@ -111,6 +111,12 @@ CLI_OBJECTS := $(filter-out $(BUILD_DIR)/dependency.o,$(OBJECTS))
 $(CLI): src/cli/main.c $(CLI_OBJECTS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(CLI_OBJECTS) -o $@
 
+# Executável nativo .bin: mesmo ponto de entrada do CLI, ligação
+# estática para rodar dentro de rootfs/distribuição sem loader do host.
+CLI_BIN := $(BUILD_DIR)/grifo-sandbox.bin
+$(CLI_BIN): src/cli/main.c $(CLI_OBJECTS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -static $< $(CLI_OBJECTS) -o $@
+
 $(TEST_CORE): tests/test_core.c $(LIB) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -o $@
 
