@@ -1146,6 +1146,8 @@ static int terminal_command(int argc, char **argv)
 {
     const char *catalog_path = NULL;
     char tool[128] = "";
+    static char menu_names[64][128];
+    int menu_count = 0;
     char line[4096];
     int i;
     for (i = 2; i + 1 < argc; i += 2) {
@@ -1156,7 +1158,29 @@ static int terminal_command(int argc, char **argv)
     }
     if (catalog_path == NULL)
         return 2;
-    printf("Grifo terminal. Comandos: tools, use FERRAMENTA, exit.\n");
+    {
+        sqlite3 *db;
+        sqlite3_stmt *stmt;
+        int number = 1;
+        printf("Grifo terminal. Escolha pelo numero ou use FERRAMENTA.\n");
+        if (sqlite3_open(catalog_path, &db) == SQLITE_OK) {
+            sqlite3_prepare_v2(db,
+                "SELECT name,version FROM distributions ORDER BY name,version;",
+                -1, &stmt, NULL);
+            while (sqlite3_step(stmt) == SQLITE_ROW) {
+                printf("[%d] %s %s\n", number++,
+                       sqlite3_column_text(stmt, 0),
+                       sqlite3_column_text(stmt, 1));
+                if (number <= 64)
+                    snprintf(menu_names[number - 2],
+                             sizeof(menu_names[number - 2]), "%s",
+                             sqlite3_column_text(stmt, 0));
+            }
+            menu_count = number - 1;
+            sqlite3_finalize(stmt);
+            sqlite3_close(db);
+        }
+    }
     printf("Sem ferramenta escolhida, a linha roda no host controlado.\n");
     for (;;) {
         char *words[64];
@@ -1176,10 +1200,17 @@ static int terminal_command(int argc, char **argv)
             continue;
         if (strcmp(words[0], "exit") == 0 || strcmp(words[0], "quit") == 0)
             break;
-        if (strcmp(words[0], "tools") == 0) {
-            char *args[] = { "grifo-sandbox", "distro", "catalog-list",
-                             (char *)catalog_path, NULL };
-            distro_command(4, args);
+        if (strcmp(words[0], "tools") == 0 || strcmp(words[0], "menu") == 0) {
+            int number;
+            for (number = 0; number < menu_count; number++)
+                printf("[%d] %s\n", number + 1, menu_names[number]);
+            continue;
+        }
+        if (word_count == 1 && words[0][0] >= '1' && words[0][0] <= '9' &&
+            words[0][1] == '\0' && words[0][0] - '1' < menu_count) {
+            snprintf(tool, sizeof(tool), "%s",
+                     menu_names[words[0][0] - '1']);
+            printf("ferramenta: %s\n", tool);
             continue;
         }
         if (strcmp(words[0], "use") == 0 && word_count >= 2) {
