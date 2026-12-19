@@ -381,7 +381,17 @@ gs_security_status_t gs_security_profile_resolve(
     case GS_SECURITY_PROFILE_SHELL:
     case GS_SECURITY_PROFILE_DEVELOPMENT:
     case GS_SECURITY_PROFILE_NETWORK:
-        return GS_SECURITY_ERROR_UNSUPPORTED_PROFILE;
+        /* Shell, compilação e rede precisam de fork/exec/socket: a
+           allowlist mínima os mataria. Esses perfis usam denylist
+           (montagem, ptrace, módulos, bpf e afins negados) mais
+           no_new_privs e capabilities removidas. Rede é controlada
+           pelo namespace, não por syscall solta. */
+        if (custom_config != NULL)
+            return GS_SECURITY_ERROR_INVALID_ARGUMENT;
+        candidate.flags = GS_SECURITY_NO_NEW_PRIVS |
+                          GS_SECURITY_DROP_CAPABILITIES |
+                          GS_SECURITY_RESTRICT_SYSCALLS;
+        break;
     default:
         return GS_SECURITY_ERROR_INVALID_ARGUMENT;
     }

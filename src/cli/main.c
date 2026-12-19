@@ -34,7 +34,7 @@ static void print_usage(FILE *out)
         "Uso:\n"
         "  grifo-sandbox run [--timeout MS] [--max-output BYTES] [--cwd DIR]\n"
         "                    [--namespace mount,network,ipc,uts,pid] [--user-namespace]\n"
-        "                    [--security minimal|no-new-privs,drop-capabilities,seccomp-denylist,seccomp-allowlist]\n"
+        "                    [--security minimal|shell|development|network|no-new-privs,drop-capabilities,seccomp-denylist,seccomp-allowlist]\n"
         "                    [--rootfs DIR] [--distro DIR] [--bind ORIGEM:DESTINO[:rw]] [--tmpfs DESTINO:BYTES] [--mount-proc] [--tmp BYTES]\n"
         "                    [--cgroup-root DIR] [--memory-max BYTES] [--cpu-quota-us US]\n"
         "                    [--json] [--inherit-env] [--inherit-stdin] [--env NOME=valor] -- comando [args...]\n"
@@ -116,8 +116,21 @@ static int parse_security(const char *text, gs_security_config_t *config)
     char buffer[256];
     char *save = NULL;
     char *token;
-    if (strcmp(text, "minimal") == 0)
-        return gs_security_profile_resolve(GS_SECURITY_PROFILE_MINIMAL, NULL, config) == GS_SECURITY_OK ? 0 : -1;
+    {
+        static const struct { const char *name; gs_security_profile_t profile; }
+        profiles[] = {
+            { "minimal", GS_SECURITY_PROFILE_MINIMAL },
+            { "shell", GS_SECURITY_PROFILE_SHELL },
+            { "development", GS_SECURITY_PROFILE_DEVELOPMENT },
+            { "network", GS_SECURITY_PROFILE_NETWORK },
+        };
+        size_t i;
+        for (i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++)
+            if (strcmp(text, profiles[i].name) == 0)
+                return gs_security_profile_resolve(profiles[i].profile,
+                                                   NULL, config) ==
+                       GS_SECURITY_OK ? 0 : -1;
+    }
     if (strlen(text) >= sizeof(buffer))
         return -1;
     strcpy(buffer, text);
