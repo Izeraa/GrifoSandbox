@@ -437,7 +437,12 @@ static gs_process_status_t process_run_internal(
         nfds_t count = 0;
         int out_index = -1, err_index = -1, poll_result, wait_ms;
 
-        if (!timed_out && spec->timeout_ms != 0) {
+        if (!out_open && !err_open) {
+            /* Sem pipes abertos só falta colher o filho: esperar o
+               timeout inteiro aqui marcava timed_out num comando
+               que já tinha terminado. */
+            wait_ms = 20;
+        } else if (!timed_out && spec->timeout_ms != 0) {
             wait_ms = remaining_timeout(spec, deadline);
             if (wait_ms == 0) {
                 timed_out = 1;
