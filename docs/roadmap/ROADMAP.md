@@ -63,7 +63,7 @@
 - [~] Gestão de ciclo de vida e limpeza após falhas: `env create/remove` com marcador de segurança (sem marcador recusa, symlink nunca seguido) e limpeza do `.grifo-oldroot` provada após comando falhando; recuperação de crash do hospedeiro ainda pendente.
 
 ## Etapa 4 — SQLite próprio
-- [~] Schema e migrações documentados: journal v1 em `docs/JOURNAL.md`; SQLite próprio ligado no Makefile (`third_party/sqlite`, gerado por `scripts/build-sqlite.sh` a partir do MyFriend) e catálogo de distribuições em SQLite; migração do journal para SQLite pendente.
+- [~] Schema e migrações documentados: journal v1 em `docs/JOURNAL.md`; SQLite próprio ligado no Makefile (`third_party/sqlite`, gerado por `scripts/build-sqlite.sh` a partir do MyFriend), catálogo de distribuições em SQLite e `journal import ARQUIVO DB` migrando o journal para SQLite na mesma ordem, com o arquivo como fonte de recuperação.
 - [~] Pilha LIFO transacional: `gs_journal_push/pop/peek` append-only com recuperação de linha parcial provada em `tests/test_journal.c`; concorrência entre escritores pendente.
 - [x] Registro de operações e resultados: `run --journal ARQUIVO` empilha started/finished/timed_out com cliente e permissão; `journal peek|pop` lê a pilha.
 - [ ] Testes de concorrência e recuperação.

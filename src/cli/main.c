@@ -1332,6 +1332,56 @@ static int journal_command(int argc, char **argv)
 {
     gs_journal_entry_t entry;
     gs_journal_status_t status;
+    if (argc >= 5 && strcmp(argv[2], "import") == 0) {
+        /* Migração Etapa 4: journal arquivo -> SQLite próprio, na
+           mesma ordem; o arquivo continua fonte de recuperação. */
+        FILE *file = fopen(argv[3], "r");
+        sqlite3 *db;
+        sqlite3_stmt *stmt;
+        char line[1024];
+        int imported = 0;
+        if (file == NULL || sqlite3_open(argv[4], &db) != SQLITE_OK)
+            return 126;
+        sqlite3_exec(db,
+            "CREATE TABLE IF NOT EXISTS journal("
+            "id INTEGER PRIMARY KEY, state TEXT, description TEXT,"
+            "consumed INTEGER DEFAULT 0);",
+            NULL, NULL, NULL);
+        sqlite3_exec(db, "BEGIN;", NULL, NULL, NULL);
+        while (fgets(line, sizeof(line), file) != NULL) {
+            char *tab1 = strchr(line, '\t');
+            char *tab2 = tab1 ? strchr(tab1 + 1, '\t') : NULL;
+            long id;
+            if (tab1 == NULL || tab2 == NULL)
+                continue;
+            *tab1 = '\0';
+            *tab2 = '\0';
+            tab2++;
+            tab2[strcspn(tab2, "\n")] = '\0';
+            id = atol(line);
+            if (strcmp(tab1 + 1, "consumed") == 0) {
+                sqlite3_prepare_v2(db,
+                    "UPDATE journal SET consumed=1 WHERE id=?1;",
+                    -1, &stmt, NULL);
+                sqlite3_bind_int64(stmt, 1, id);
+            } else {
+                sqlite3_prepare_v2(db,
+                    "INSERT OR REPLACE INTO journal(id,state,description)"
+                    " VALUES(?1,?2,?3);", -1, &stmt, NULL);
+                sqlite3_bind_int64(stmt, 1, id);
+                sqlite3_bind_text(stmt, 2, tab1 + 1, -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(stmt, 3, tab2, -1, SQLITE_TRANSIENT);
+                imported++;
+            }
+            sqlite3_step(stmt);
+            sqlite3_finalize(stmt);
+        }
+        sqlite3_exec(db, "COMMIT;", NULL, NULL, NULL);
+        fclose(file);
+        sqlite3_close(db);
+        printf("journal importado: %d operacoes\n", imported);
+        return 0;
+    }
     if (argc >= 4 && strcmp(argv[2], "audit") == 0) {
         /* Auditoria por cliente e ambiente: lê o journal inteiro sem
            consumir, filtra por client=/environment= quando pedidos. */
