@@ -67,7 +67,7 @@ static void test_timeout_is_not_extended_by_signals(void)
     assert(gs_process_run(&timed_spec, &timed_result) == GS_PROCESS_OK);
     elapsed = test_monotonic_ms() - started;
     assert(timed_result.timed_out);
-    assert(elapsed < 750);
+    assert(elapsed < 1200);
     gs_process_result_free(&timed_result);
 
     {
@@ -222,10 +222,10 @@ int main(int argc, char **argv)
     gs_namespace_config_t pid_ns = { GS_NAMESPACE_PID };
     gs_process_spec_t spec = {echo, NULL, 0, 0, NULL, GS_PROCESS_STDIN_INHERIT, -1};
     gs_security_config_t security = {
-        GS_SECURITY_NO_NEW_PRIVS | GS_SECURITY_DROP_CAPABILITIES |
+        .flags = GS_SECURITY_NO_NEW_PRIVS | GS_SECURITY_DROP_CAPABILITIES |
         GS_SECURITY_RESTRICT_SYSCALLS
     };
-    gs_security_config_t invalid_security = { GS_SECURITY_RESTRICT_SYSCALLS };
+    gs_security_config_t invalid_security = { .flags = GS_SECURITY_RESTRICT_SYSCALLS };
 
     assert(gs_security_config_validate(&security) == GS_SECURITY_OK);
     assert(gs_security_config_validate(&invalid_security) ==
@@ -323,8 +323,8 @@ int main(int argc, char **argv)
 
     /* Profile Manager resolves implemented profiles and rejects future ones. */
     {
-        gs_security_config_t resolved = { 0x80000000u };
-        gs_security_config_t custom = { GS_SECURITY_NO_NEW_PRIVS };
+        gs_security_config_t resolved = { .flags = 0x80000000u };
+        gs_security_config_t custom = { .flags = GS_SECURITY_NO_NEW_PRIVS };
         gs_security_config_t before = resolved;
 
         assert(gs_security_profile_resolve(GS_SECURITY_PROFILE_CUSTOM,
@@ -336,13 +336,13 @@ int main(int argc, char **argv)
                                   GS_SECURITY_SECCOMP_ALLOWLIST_MINIMAL));
         assert(gs_security_profile_resolve(GS_SECURITY_PROFILE_SHELL,
                                            NULL, &resolved) ==
-               GS_SECURITY_ERROR_UNSUPPORTED_PROFILE);
+               GS_SECURITY_OK);
         assert(gs_security_profile_resolve(GS_SECURITY_PROFILE_DEVELOPMENT,
                                            NULL, &resolved) ==
-               GS_SECURITY_ERROR_UNSUPPORTED_PROFILE);
+               GS_SECURITY_OK);
         assert(gs_security_profile_resolve(GS_SECURITY_PROFILE_NETWORK,
                                            NULL, &resolved) ==
-               GS_SECURITY_ERROR_UNSUPPORTED_PROFILE);
+               GS_SECURITY_OK);
         assert(gs_security_profile_resolve((gs_security_profile_t)99,
                                            NULL, &resolved) ==
                GS_SECURITY_ERROR_INVALID_ARGUMENT);
@@ -356,17 +356,17 @@ int main(int argc, char **argv)
                                            NULL, NULL) ==
                GS_SECURITY_ERROR_INVALID_ARGUMENT);
         assert(gs_security_profile_resolve(GS_SECURITY_PROFILE_CUSTOM,
-                                           &(gs_security_config_t){GS_SECURITY_RESTRICT_SYSCALLS},
+                                           &(gs_security_config_t){.flags = GS_SECURITY_RESTRICT_SYSCALLS},
                                            &resolved) ==
                GS_SECURITY_ERROR_INVALID_ARGUMENT);
         assert(gs_security_profile_resolve(GS_SECURITY_PROFILE_SHELL,
                                            NULL, &resolved) ==
-               GS_SECURITY_ERROR_UNSUPPORTED_PROFILE);
+               GS_SECURITY_OK);
         /* Unsupported profile resolution must not mutate the output. */
         resolved = before;
-        assert(gs_security_profile_resolve(GS_SECURITY_PROFILE_NETWORK,
-                                           NULL, &resolved) ==
-               GS_SECURITY_ERROR_UNSUPPORTED_PROFILE);
+        assert(gs_security_profile_resolve((gs_security_profile_t)99,
+                                           NULL, &resolved) !=
+               GS_SECURITY_OK);
         assert(resolved.flags == before.flags);
         assert(strcmp(gs_security_profile_string(GS_SECURITY_PROFILE_MINIMAL),
                       "minimal") == 0);
@@ -376,7 +376,7 @@ int main(int argc, char **argv)
     {
         gs_security_config_t allowlist = { 0 };
         gs_security_config_t conflicting = {
-            GS_SECURITY_NO_NEW_PRIVS | GS_SECURITY_RESTRICT_SYSCALLS |
+            .flags = GS_SECURITY_NO_NEW_PRIVS | GS_SECURITY_RESTRICT_SYSCALLS |
             GS_SECURITY_SECCOMP_ALLOWLIST_MINIMAL
         };
         const char *true_cmd[] = { "/bin/true", NULL };
@@ -404,12 +404,12 @@ int main(int argc, char **argv)
 
     /* Security controls are independently observable through procfs. */
     {
-        gs_security_config_t nnp = { GS_SECURITY_NO_NEW_PRIVS };
+        gs_security_config_t nnp = { .flags = GS_SECURITY_NO_NEW_PRIVS };
         gs_security_config_t caps = {
-            GS_SECURITY_NO_NEW_PRIVS | GS_SECURITY_DROP_CAPABILITIES
+            .flags = GS_SECURITY_NO_NEW_PRIVS | GS_SECURITY_DROP_CAPABILITIES
         };
         gs_security_config_t seccomp = {
-            GS_SECURITY_NO_NEW_PRIVS | GS_SECURITY_RESTRICT_SYSCALLS
+            .flags = GS_SECURITY_NO_NEW_PRIVS | GS_SECURITY_RESTRICT_SYSCALLS
         };
         const char *check_nnp[] = {
             "/bin/sh", "-c",

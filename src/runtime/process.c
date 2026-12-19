@@ -474,6 +474,12 @@ static gs_process_status_t process_run_internal(
                     poll_result = 0;
                     break;
                 }
+            } else {
+                /* Sinais repetidos não podem reiniciar a espera
+                   para sempre: volta ao laço externo para colher
+                   o filho e reavaliar os pipes. */
+                poll_result = 0;
+                break;
             }
         }
         if (poll_result < 0) {

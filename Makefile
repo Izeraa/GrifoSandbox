@@ -1,7 +1,7 @@
 CC ?= cc
 AR ?= ar
 CFLAGS ?= -std=c11 -Wall -Wextra -Wpedantic -Werror -O2
-CPPFLAGS ?= -Iinclude
+CPPFLAGS ?= -Iinclude -Ithird_party/sqlite
 BUILD_DIR := build
 LIB := $(BUILD_DIR)/libgrifosandbox.a
 CLI := $(BUILD_DIR)/grifo-sandbox
@@ -96,8 +96,19 @@ $(BUILD_DIR)/filesystem.o: src/runtime/filesystem.c include/grifo_sandbox/filesy
 $(BUILD_DIR)/pid_manager.o: src/runtime/pid_manager.c include/grifo_sandbox/pid_manager.h include/grifo_sandbox/security.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/dependency.o: src/runtime/dependency.c include/grifo_sandbox/dependency.h | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+# SQLite próprio (third_party/sqlite, gerado por scripts/build-sqlite.sh
+# a partir do MyFriend): o Dependency Manager não depende do sqlite3
+# instalado na máquina.
+SQLITE_DIR := third_party/sqlite
+SQLITE_OBJ := $(BUILD_DIR)/sqlite3.o
+$(SQLITE_DIR)/sqlite3.c:
+	./scripts/build-sqlite.sh
+$(SQLITE_OBJ): $(SQLITE_DIR)/sqlite3.c $(SQLITE_DIR)/sqlite3.h | $(BUILD_DIR)
+	$(CC) -O2 -DSQLITE_THREADSAFE=1 -DSQLITE_OMIT_LOAD_EXTENSION -c $< -o $@
+SQLITE_LIBS := -lpthread -ldl -lm
+
+$(BUILD_DIR)/dependency.o: src/runtime/dependency.c include/grifo_sandbox/dependency.h $(SQLITE_DIR)/sqlite3.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) -I$(SQLITE_DIR) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/distribution.o: src/runtime/distribution.c include/grifo_sandbox/distribution.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
@@ -147,11 +158,11 @@ $(TEST_FILESYSTEM): tests/test_filesystem.c $(LIB) | $(BUILD_DIR)
 $(TEST_PID_MANAGER): tests/test_pid_manager.c include/grifo_sandbox/pid_manager.h include/grifo_sandbox/security.h $(LIB) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -o $@
 
-# Sem -lsqlite3: liga só o objeto da distribuição, não a biblioteca toda.
+# Sem SQLite: liga só o objeto da distribuição, não a biblioteca toda.
 $(TEST_DISTRIBUTION): tests/test_distribution.c $(BUILD_DIR)/distribution.o | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(BUILD_DIR)/distribution.o -o $@
 
-$(TEST_DEPENDENCY_FIXTURE): tests/dependency_fixture.c | $(BUILD_DIR)
+$(TEST_DEPENDENCY_FIXTURE): tests/dependency_fixture.c $(SQLITE_OBJ) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $< -Wl,-soname,libgrifo_dependency_fixture.so -o $@
 
 $(RPATH_FIXTURE_B): tests/dependency_rpath_b.c | $(BUILD_DIR)
@@ -167,8 +178,8 @@ $(RPATH_FIXTURE_ROOT): tests/dependency_rpath_root.c $(RPATH_FIXTURE_A) $(RPATH_
 $(RUNPATH_FIXTURE_ROOT): tests/dependency_rpath_root.c $(RPATH_FIXTURE_A) $(RPATH_FIXTURE_B)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(RPATH_FIXTURE_DIR)/libA -lgrifo_rpath_a -Wl,-rpath-link,$(RPATH_FIXTURE_DIR)/libB -Wl,--enable-new-dtags -Wl,-rpath,'$$ORIGIN/../libA:$$ORIGIN/../libB' -o $@
 
-$(TEST_DEPENDENCY_RPATH): tests/test_dependency_rpath.c $(LIB) $(RPATH_FIXTURE_ROOT) $(RUNPATH_FIXTURE_ROOT) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -lsqlite3 -o $@
+$(TEST_DEPENDENCY_RPATH): tests/test_dependency_rpath.c $(LIB) $(RPATH_FIXTURE_ROOT) $(RUNPATH_FIXTURE_ROOT) $(SQLITE_OBJ) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) $(SQLITE_OBJ) $(SQLITE_LIBS) -o $@
 
 $(CONTEXT_LEAF_A): tests/dependency_context_leaf.c | $(BUILD_DIR)
 	mkdir -p $(CONTEXT_FIXTURE_DIR)/branchA $(CONTEXT_FIXTURE_DIR)/branchC $(CONTEXT_FIXTURE_DIR)/common $(CONTEXT_FIXTURE_DIR)/libA $(CONTEXT_FIXTURE_DIR)/libC $(CONTEXT_FIXTURE_DIR)/bin
@@ -190,8 +201,8 @@ $(CONTEXT_LIB_C): tests/dependency_context_c.c $(CONTEXT_SHARED) $(CONTEXT_LEAF_
 $(CONTEXT_FIXTURE_ROOT): tests/dependency_context_root.c $(CONTEXT_LIB_A) $(CONTEXT_LIB_C) $(CONTEXT_LEAF_C)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(CONTEXT_FIXTURE_DIR)/libA -lgrifo_context_a -L$(CONTEXT_FIXTURE_DIR)/libC -lgrifo_context_c -Wl,-rpath-link,$(CONTEXT_FIXTURE_DIR)/common -Wl,-rpath-link,$(CONTEXT_FIXTURE_DIR)/branchA -Wl,-rpath-link,$(CONTEXT_FIXTURE_DIR)/branchC -Wl,--enable-new-dtags -Wl,-rpath,'$$ORIGIN/../libA:$$ORIGIN/../libC' -o $@
 
-$(TEST_DEPENDENCY_CONTEXT): tests/test_dependency_context.c $(LIB) $(CONTEXT_FIXTURE_ROOT) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -lsqlite3 -o $@
+$(TEST_DEPENDENCY_CONTEXT): tests/test_dependency_context.c $(LIB) $(CONTEXT_FIXTURE_ROOT) $(SQLITE_OBJ) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) $(SQLITE_OBJ) $(SQLITE_LIBS) -o $@
 
 $(CONFLICT_FIXTURE_ROOT): tests/dependency_conflict_one.c tests/dependency_conflict_two.c tests/dependency_conflict_root.c | $(BUILD_DIR)
 	mkdir -p $(EDGE_FIXTURE_DIR)/conflictA $(EDGE_FIXTURE_DIR)/conflictB $(EDGE_FIXTURE_DIR)/bin
@@ -235,8 +246,8 @@ $(RPATH_PRECEDENCE_MIDDLE): tests/dependency_precedence_middle.c $(RPATH_PRECEDE
 $(RPATH_PRECEDENCE_ROOT): tests/dependency_precedence_root.c $(RPATH_PRECEDENCE_MIDDLE) $(RPATH_PRECEDENCE_INHERITED)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(RPATH_PRECEDENCE_DIR)/middle -lgrifo_precedence_middle -Wl,-rpath-link,$(RPATH_PRECEDENCE_DIR)/local -Wl,--disable-new-dtags -Wl,-rpath,'$$ORIGIN/../middle:$$ORIGIN/../inherited' -o $@
 
-$(TEST_DEPENDENCY_PRECEDENCE): tests/test_dependency_precedence.c $(LIB) $(RPATH_PRECEDENCE_ROOT) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -lsqlite3 -o $@
+$(TEST_DEPENDENCY_PRECEDENCE): tests/test_dependency_precedence.c $(LIB) $(RPATH_PRECEDENCE_ROOT) $(SQLITE_OBJ) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) $(SQLITE_OBJ) $(SQLITE_LIBS) -o $@
 
 $(ANCESTRAL_RPATH_MIDDLE_LEAF): tests/dependency_ancestral_leaf_middle.c | $(BUILD_DIR)
 	mkdir -p $(ANCESTRAL_RPATH_DIR)/middle_candidate $(ANCESTRAL_RPATH_DIR)/root_candidate $(ANCESTRAL_RPATH_DIR)/middle $(ANCESTRAL_RPATH_DIR)/consumer $(ANCESTRAL_RPATH_DIR)/bin
@@ -255,8 +266,8 @@ $(ANCESTRAL_RPATH_MIDDLE): tests/dependency_ancestral_middle.c $(ANCESTRAL_RPATH
 $(ANCESTRAL_RPATH_ROOT): tests/dependency_ancestral_root.c $(ANCESTRAL_RPATH_MIDDLE) $(ANCESTRAL_RPATH_ROOT_LEAF)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(ANCESTRAL_RPATH_DIR)/middle -lgrifo_ancestral_middle -Wl,-rpath-link,$(ANCESTRAL_RPATH_DIR)/consumer -Wl,-rpath-link,$(ANCESTRAL_RPATH_DIR)/middle_candidate -Wl,--disable-new-dtags -Wl,-rpath,'$$ORIGIN/../middle:$$ORIGIN/../consumer:$$ORIGIN/../root_candidate' -o $@
 
-$(TEST_DEPENDENCY_ANCESTRAL_RPATH): tests/test_dependency_ancestral_rpath.c $(LIB) $(ANCESTRAL_RPATH_ROOT) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -lsqlite3 -o $@
+$(TEST_DEPENDENCY_ANCESTRAL_RPATH): tests/test_dependency_ancestral_rpath.c $(LIB) $(ANCESTRAL_RPATH_ROOT) $(SQLITE_OBJ) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) $(SQLITE_OBJ) $(SQLITE_LIBS) -o $@
 
 $(ABSOLUTE_NEEDED_LIB): tests/dependency_absolute_needed.c | $(BUILD_DIR)
 	mkdir -p $(dir $@)
@@ -266,8 +277,8 @@ $(ABSOLUTE_NEEDED_ROOT): tests/dependency_absolute_root.c $(ABSOLUTE_NEEDED_LIB)
 	mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(ABSOLUTE_NEEDED_DIR)/lib -lgrifo_absolute_needed -o $@
 
-$(TEST_DEPENDENCY_ABSOLUTE_NEEDED): tests/test_dependency_absolute_needed.c $(LIB) $(ABSOLUTE_NEEDED_ROOT) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -lsqlite3 -o $@
+$(TEST_DEPENDENCY_ABSOLUTE_NEEDED): tests/test_dependency_absolute_needed.c $(LIB) $(ABSOLUTE_NEEDED_ROOT) $(SQLITE_OBJ) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) $(SQLITE_OBJ) $(SQLITE_LIBS) -o $@
 
 $(RELATIVE_NEEDED_LIB): tests/dependency_relative_needed.c | $(BUILD_DIR)
 	mkdir -p $(dir $@)
@@ -277,15 +288,15 @@ $(RELATIVE_NEEDED_ROOT): tests/dependency_relative_root.c $(RELATIVE_NEEDED_LIB)
 	mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(RELATIVE_NEEDED_DIR)/lib -lgrifo_relative_needed -o $@
 
-$(TEST_DEPENDENCY_RELATIVE_NEEDED): tests/test_dependency_relative_needed.c $(LIB) $(RELATIVE_NEEDED_ROOT) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -lsqlite3 -o $@
+$(TEST_DEPENDENCY_RELATIVE_NEEDED): tests/test_dependency_relative_needed.c $(LIB) $(RELATIVE_NEEDED_ROOT) $(SQLITE_OBJ) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) $(SQLITE_OBJ) $(SQLITE_LIBS) -o $@
 
 
-$(TEST_DEPENDENCY_GRAPH_EDGES): tests/test_dependency_graph_edges.c $(LIB) $(CONFLICT_FIXTURE_ROOT) $(CYCLE_FIXTURE_ROOT) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -lsqlite3 -o $@
+$(TEST_DEPENDENCY_GRAPH_EDGES): tests/test_dependency_graph_edges.c $(LIB) $(CONFLICT_FIXTURE_ROOT) $(CYCLE_FIXTURE_ROOT) $(SQLITE_OBJ) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) $(SQLITE_OBJ) $(SQLITE_LIBS) -o $@
 
-$(TEST_DEPENDENCY): tests/test_dependency.c $(LIB) $(TEST_DEPENDENCY_FIXTURE) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(TEST_DEPENDENCY_FIXTURE) $(LIB) -Wl,-rpath,'$$ORIGIN' -lsqlite3 -o $@
+$(TEST_DEPENDENCY): tests/test_dependency.c $(LIB) $(TEST_DEPENDENCY_FIXTURE) $(SQLITE_OBJ) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(TEST_DEPENDENCY_FIXTURE) $(LIB) $(SQLITE_OBJ) -Wl,-rpath,'$$ORIGIN' $(SQLITE_LIBS) -o $@
 
 test: $(TEST_DISTRIBUTION) $(TEST_CORE) $(TEST_PROCESS) $(TEST_PROCFS_HELPER) $(TEST_RESOURCE) $(TEST_NAMESPACE) $(TEST_USER_NAMESPACE) $(TEST_USER_NAMESPACE_INTEGRATION) $(TEST_FILESYSTEM) $(TEST_PID_MANAGER) $(TEST_DEPENDENCY) $(TEST_DEPENDENCY_RPATH) $(TEST_DEPENDENCY_CONTEXT) $(TEST_DEPENDENCY_GRAPH_EDGES) $(CONTEXT_CYCLE_ROOT) $(TEST_DEPENDENCY_PRECEDENCE) $(TEST_DEPENDENCY_ANCESTRAL_RPATH) $(TEST_DEPENDENCY_ABSOLUTE_NEEDED) $(TEST_DEPENDENCY_RELATIVE_NEEDED)
 	./$(TEST_DISTRIBUTION)

@@ -512,9 +512,9 @@ int main(int argc, char **argv)
     const char *orphan[] = { "/bin/sh", "-c", "sleep 30 & exit 0", NULL };
     const char *true_command[] = { "/bin/true", NULL };
     gs_security_config_t minimal_security = {
-        GS_SECURITY_NO_NEW_PRIVS | GS_SECURITY_SECCOMP_ALLOWLIST_MINIMAL
+        .flags = GS_SECURITY_NO_NEW_PRIVS | GS_SECURITY_SECCOMP_ALLOWLIST_MINIMAL
     };
-    gs_security_config_t invalid_security = { GS_SECURITY_RESTRICT_SYSCALLS };
+    gs_security_config_t invalid_security = { .flags = GS_SECURITY_RESTRICT_SYSCALLS };
 
     assert(gs_pid_manager_supervise(NULL, &config, &result) ==
            GS_PID_ERROR_INVALID_ARGUMENT);
