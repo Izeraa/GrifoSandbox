@@ -36,7 +36,9 @@ A implementação tenta remover todas as capabilities da bounding set, zera effe
 
 ## Seccomp
 
-O filtro denylist valida arquitetura (x86_64/aarch64) e retorna EPERM para syscalls sensíveis como mount, umount, pivot_root, ptrace, bpf, carregamento de módulos, reboot, swap, setns, unshare e keyctl. Também bloqueia interfaces modernas de montagem, perf_event_open, userfaultfd, io_uring, process_vm_readv/writev e pidfd_getfd. Demais syscalls são permitidas.
+O filtro denylist valida arquitetura (x86_64/aarch64) e retorna EPERM para syscalls sensíveis como mount, umount, pivot_root, ptrace, bpf, carregamento de módulos, reboot, swap, setns, unshare e keyctl. Também bloqueia interfaces modernas de montagem, perf_event_open, userfaultfd, io_uring, process_vm_readv/writev e pidfd_getfd, além de kexec_file_load, acct, quotactl, lookup_dcookie, syslog, ajuste do relógio (settimeofday, clock_settime, clock_adjtime, adjtimex), iopl/ioperm e uselib.
+
+`unshare` e `setns` negados não bastam, porque `clone()` com `CLONE_NEWUSER`, `CLONE_NEWNET`, `CLONE_NEWNS` etc. cria os mesmos namespaces. O filtro inspeciona `args[0]` de `clone` e devolve EPERM se qualquer flag `CLONE_NEW*` estiver presente (fork e threads continuam funcionando). `clone3` passa os flags por ponteiro e não pode ser inspecionado pelo BPF; ele retorna ENOSYS para a libc recair em `clone()` (mesma abordagem do perfil padrão do Docker). Demais syscalls são permitidas.
 
 ### Perfil allowlist mínimo
 
@@ -48,4 +50,4 @@ Este perfil é deliberadamente restritivo: não é um perfil para shell, compila
 
 ## Testes
 
-Os testes verificam resolução de CUSTOM/MINIMAL, recusa explícita dos perfis ainda não implementados, configuração inválida, execução de `/bin/true` sob a allowlist mínima e, em `/proc/self/status`, NoNewPrivs=1, Seccomp=2, CapEff=0, CapPrm=0, CapInh=0 e CapAmb=0 nos perfis correspondentes. O teste de allowlist mínima com PID namespace é condicional e foi SKIP no CI atual por bloqueio do host. A denylist é compilada apenas com syscalls disponíveis nos headers da plataforma. Depende do suporte do kernel e não substitui testes de exploração ou auditoria independente.
+`tests/test_security_denylist.c` cobre clone com CLONE_NEW*, clone3 e fork. Os testes verificam resolução de CUSTOM/MINIMAL, recusa explícita dos perfis ainda não implementados, configuração inválida, execução de `/bin/true` sob a allowlist mínima e, em `/proc/self/status`, NoNewPrivs=1, Seccomp=2, CapEff=0, CapPrm=0, CapInh=0 e CapAmb=0 nos perfis correspondentes. O teste de allowlist mínima com PID namespace é condicional e foi SKIP no CI atual por bloqueio do host. A denylist é compilada apenas com syscalls disponíveis nos headers da plataforma. Depende do suporte do kernel e não substitui testes de exploração ou auditoria independente.

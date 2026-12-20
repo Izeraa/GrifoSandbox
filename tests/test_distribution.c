@@ -64,6 +64,45 @@ int main(void)
     assert(gs_distribution_restore(backup, restored) == GS_DISTRIBUTION_OK);
     assert(gs_distribution_verify(restored) == GS_DISTRIBUTION_OK);
 
+    /* Backup/restore para dentro da propria origem recursaria sem fim. */
+    {
+        char inside[700];
+        snprintf(inside, sizeof(inside), "%s/dentro", restored);
+        assert(gs_distribution_backup(restored, inside) ==
+               GS_DISTRIBUTION_ERROR_INVALID_ARGUMENT);
+        assert(gs_distribution_restore(restored, inside) ==
+               GS_DISTRIBUTION_ERROR_INVALID_ARGUMENT);
+        assert(access(inside, F_OK) != 0);
+    }
+
+    /* Hash do manifesto precisa ser hexadecimal minusculo de 64 digitos. */
+    {
+        char manifest[700];
+        char text[2048];
+        FILE *mf;
+        size_t n;
+        gs_distribution_info_t bad;
+        snprintf(manifest, sizeof(manifest), "%s/%s", restored,
+                 GS_DISTRIBUTION_MANIFEST_NAME);
+        mf = fopen(manifest, "r");
+        assert(mf != NULL);
+        n = fread(text, 1, sizeof(text) - 1, mf);
+        fclose(mf);
+        text[n] = '\0';
+        {
+            char *hash = strstr(text, "entry_sha256=");
+            assert(hash != NULL);
+            hash += strlen("entry_sha256=");
+            hash[0] = 'Z'; /* nao e hexadecimal */
+        }
+        mf = fopen(manifest, "w");
+        assert(mf != NULL);
+        fputs(text, mf);
+        fclose(mf);
+        assert(gs_distribution_inspect(restored, &bad) ==
+               GS_DISTRIBUTION_ERROR_INTEGRITY);
+    }
+
     /* Entrada com traversal é recusada no registro. */
     snprintf(info.entry, sizeof(info.entry), "../fora");
     assert(gs_distribution_register(distro, &info) ==

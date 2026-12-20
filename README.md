@@ -49,59 +49,41 @@ O **Dependency Manager** terá responsabilidade transversal: combinar dependênc
 ```text
 GrifoSandbox/
 ├── Makefile
-├── include/grifo_sandbox/
-│   ├── core.h
-│   ├── fd_manager.h
-│   ├── security.h
-│   ├── process.h
-│   ├── resource.h
-│   ├── namespace.h
-│   ├── user_namespace.h
-│   ├── pid_manager.h
-│   ├── filesystem.h
-│   └── dependency.h
+├── include/grifo_sandbox/     # API pública (core, process, resource, namespace,
+│                              #   user_namespace, pid_manager, filesystem, security,
+│                              #   fd_manager, dependency, distribution, journal)
 ├── src/
 │   ├── core/runtime.c
-│   └── runtime/
-│       ├── process.c
-│       ├── resource.c
-│       ├── namespace.c
-│       ├── user_namespace.c
-│       ├── pid_manager.c
-│       ├── filesystem.c
-│       ├── fd_manager.c
-│       ├── security.c
-│       └── dependency.c
-├── Database/                 # Catálogos SQLite criados em runtime (não versionados)
-├── tests/
-│   ├── test_core.c
-│   ├── test_process.c
-│   ├── test_resource.c
-│   ├── test_namespace.c
-│   ├── test_user_namespace.c
-│   ├── test_user_namespace_integration.c
-│   ├── test_pid_manager.c
-│   ├── test_filesystem.c
-│   └── test_dependency.c
-└── docs/
-    ├── architecture/
-    ├── modules/
-    └── roadmap/
+│   ├── runtime/               # um .c por módulo da API
+│   └── cli/main.c             # CLI oficial (run, env, distro, serve/api, journal...)
+├── scripts/                   # grifo-sandbox.sh, build-sqlite.sh, receitas de distro
+├── distros/  examples/  third_party/sqlite/
+├── Database/                  # Catálogos SQLite criados em runtime (não versionados)
+├── tests/                     # testes C (test_*.c) e de integração (test_*.sh)
+└── docs/modules/
 ```
 
 A estrutura de `Distributions/` e o banco `Database/distributions.sqlite` são propostas documentadas, ainda não fazem parte da estrutura implementada acima.
 
 ## Compilar e testar
 
-Requer compilador C11, Make e cabeçalhos de desenvolvimento do SQLite 3 (por exemplo, libsqlite3-dev no Ubuntu):
+Requer compilador C11, Make, `curl` e `unzip`. O SQLite é **vendorizado**: na
+primeira compilação o Makefile executa `sh scripts/build-sqlite.sh`, que baixa
+o fonte com hash conferido e gera `third_party/sqlite/sqlite3.{c,h}`; o
+`libsqlite3-dev` do sistema não é usado. `python3` é opcional (alguns testes de
+CLI o usam para fabricar zips e conexões e dão SKIP sem ele).
 
 ```sh
 make clean all
-make test
+make test        # unitários + integração + scripts de contrato/isolamento
+make sanitize    # testes unitários sob AddressSanitizer + UBSan (build-san/)
 make clean
 ```
 
-O CI usa `-std=c11 -Wall -Wextra -Wpedantic -Werror`. O teste de integração do user namespace detecta quando a política do host impede `CLONE_NEWUSER` e informa SKIP; no runner Ubuntu documentado, o caminho de criação, mapeamento e execução passou.
+O CI usa `-std=c11 -Wall -Wextra -Wpedantic -Werror`, roda `make test` e `make sanitize`.
+Os testes que dependem de privilégios ou recursos do host (user namespace, PID
+namespace, cgroup v2 delegado, distros construídas) imprimem SKIP quando o host
+os nega; SKIP não conta como aprovação (ver "Critérios de qualidade").
 
 ## Estado de implementação
 

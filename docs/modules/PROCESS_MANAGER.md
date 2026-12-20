@@ -15,6 +15,8 @@ A interface pública está em `include/grifo_sandbox/process.h`.
 - Permite diretório de trabalho opcional.
 - Por compatibilidade, `envp == NULL` herda `environ`; quando `envp` é fornecido, somente as variáveis listadas são passadas a `execvpe` (um vetor vazio produz ambiente vazio). As entradas devem estar no formato `NOME=valor`.
 - `stdin_mode` controla a entrada: `GS_PROCESS_STDIN_INHERIT` preserva o stdin do chamador, `GS_PROCESS_STDIN_DEV_NULL` conecta `/dev/null`, e `GS_PROCESS_STDIN_FD` duplica `stdin_fd` para o descritor 0.
+- Dentro de um PID namespace o ambiente também é respeitado: o supervisor PID 1 recebe `envp` por `gs_pid_manager_supervise_with_environment()`. (Antes da correção o `envp` era descartado e o workload herdava o ambiente completo do host.)
+- O filho chama `setsid()`: nova sessão sem terminal de controle (fecha `ioctl(TIOCSTI)` em `/dev/tty`) e continua líder do próprio grupo, então `kill(-pid)` segue valendo.
 - **Atenção:** os modos de herança continuam disponíveis para compatibilidade. Para workloads não confiáveis, o chamador deve fornecer um `envp` explícito (idealmente mínimo) e usar `GS_PROCESS_STDIN_DEV_NULL` ou um descritor controlado.
 - A chamada é síncrona.
 - `timeout_ms = 0` significa sem timeout.

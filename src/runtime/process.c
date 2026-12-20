@@ -137,14 +137,19 @@ static int receive_byte_with_deadline(int fd, char *value,
     }
 }
 
-static void kill_process_group(pid_t pid, gs_resource_group_t *group)
+static void kill_process_group(pid_t pid, gs_resource_group_t *group,
+                               int leader_reaped)
 {
     /* cgroup.kill also catches descendants that escaped with setsid().
        Keep the process-group fallback for kernels without cgroup.kill. */
     if (group != NULL &&
         gs_resource_group_kill(group) == GS_RESOURCE_OK)
         return;
-    if (kill(-pid, SIGKILL) != 0 && errno != ESRCH)
+    (void)kill(-pid, SIGKILL);
+    /* O grupo so existe depois do setsid() do filho; se o kill chegar antes
+       disso, o lider precisa ser morto diretamente. So e seguro enquanto o
+       lider nao foi colhido: depois disso o pid poderia ser reutilizado. */
+    if (!leader_reaped)
         (void)kill(pid, SIGKILL);
 }
 
@@ -230,7 +235,14 @@ static gs_process_status_t process_run_internal(
         close(out_pipe[0]);
         close(err_pipe[0]);
         if (needs_user_gate) close(user_pipe[0]);
-        (void)setpgid(0, 0);
+        /*
+         * Nova sessao (e portanto novo grupo de processos, com pgid ==
+         * pid): o workload nao herda o terminal de controle do chamador.
+         * Sem isso, ioctl(TIOCSTI) em /dev/tty injetaria teclas no shell
+         * de quem iniciou o sandbox. kill(-pid) continua valendo.
+         */
+        if (setsid() < 0)
+            (void)setpgid(0, 0);
         if (needs_gate) {
             char release;
             ssize_t amount;
@@ -322,9 +334,12 @@ static gs_process_status_t process_run_internal(
                 if (filesystem != NULL && filesystem->mount_proc &&
                     gs_filesystem_mount_proc() != GS_FILESYSTEM_OK)
                     _exit((errno == EPERM || errno == EACCES) ? 125 : 126);
+                /* O supervisor precisa receber o ambiente pedido; do contrario
+                   o workload herdaria o ambiente completo do host. */
                 gs_pid_status_t pid_status =
-                    gs_pid_manager_supervise_with_security(
-                        spec->argv, &pid_config, security, &pid_result);
+                    gs_pid_manager_supervise_with_environment(
+                        spec->argv, &pid_config, security, spec->envp,
+                        &pid_result);
                 if (pid_status != GS_PID_OK) _exit(126);
                 _exit(pid_result.exit_code < 0 ? 126 : pid_result.exit_code);
             }
@@ -350,7 +365,6 @@ static gs_process_status_t process_run_internal(
         _exit(errno == ENOENT ? 127 : 126);
     }
 
-    (void)setpgid(pid, pid);
     if (needs_user_gate) close_fd(&user_pipe[1]);
     if (needs_gate) {
         char release = 'G';
@@ -371,7 +385,7 @@ static gs_process_status_t process_run_internal(
         } while (amount < 0 && errno == EINTR);
         close_fd(&gate_pipe[0]);
         if (amount != 1) {
-            kill_process_group(pid, group);
+            kill_process_group(pid, group, 0);
             close_fd(&user_pipe[0]);
             close_fd(&out_pipe[0]); close_fd(&out_pipe[1]);
             close_fd(&err_pipe[0]); close_fd(&err_pipe[1]);
@@ -389,10 +403,10 @@ static gs_process_status_t process_run_internal(
 
         if (handshake == 0) {
             timed_out = 1;
-            kill_process_group(pid, group);
+            kill_process_group(pid, group, 0);
             close_fd(&user_pipe[0]);
         } else if (handshake != 1 || ready != 'U') {
-            kill_process_group(pid, group);
+            kill_process_group(pid, group, 0);
             close_fd(&user_pipe[0]);
             close_fd(&out_pipe[0]); close_fd(&out_pipe[1]);
             close_fd(&err_pipe[0]); close_fd(&err_pipe[1]);
@@ -400,11 +414,11 @@ static gs_process_status_t process_run_internal(
             return GS_PROCESS_ERROR_SYSTEM;
         } else if (remaining_timeout(spec, deadline) == 0) {
             timed_out = 1;
-            kill_process_group(pid, group);
+            kill_process_group(pid, group, 0);
             close_fd(&user_pipe[0]);
         } else if (gs_user_namespace_map_process(pid, user_namespace) !=
                    GS_USER_NAMESPACE_OK) {
-            kill_process_group(pid, group);
+            kill_process_group(pid, group, 0);
             close_fd(&user_pipe[0]);
             close_fd(&out_pipe[0]); close_fd(&out_pipe[1]);
             close_fd(&err_pipe[0]); close_fd(&err_pipe[1]);
@@ -412,7 +426,7 @@ static gs_process_status_t process_run_internal(
             return GS_PROCESS_ERROR_SYSTEM;
         } else if (remaining_timeout(spec, deadline) == 0) {
             timed_out = 1;
-            kill_process_group(pid, group);
+            kill_process_group(pid, group, 0);
             close_fd(&user_pipe[0]);
         } else {
             do {
@@ -420,7 +434,7 @@ static gs_process_status_t process_run_internal(
             } while (amount < 0 && errno == EINTR);
             close_fd(&user_pipe[0]);
             if (amount != 1) {
-                kill_process_group(pid, group);
+                kill_process_group(pid, group, 0);
                 close_fd(&out_pipe[0]); close_fd(&out_pipe[1]);
                 close_fd(&err_pipe[0]); close_fd(&err_pipe[1]);
                 reap_child(pid);
@@ -446,7 +460,7 @@ static gs_process_status_t process_run_internal(
             wait_ms = remaining_timeout(spec, deadline);
             if (wait_ms == 0) {
                 timed_out = 1;
-                kill_process_group(pid, group);
+                kill_process_group(pid, group, child_reaped);
             }
         } else {
             wait_ms = (!out_open && !err_open) ? 20 : -1;
@@ -484,7 +498,7 @@ static gs_process_status_t process_run_internal(
         }
         if (poll_result < 0) {
             failed = 1;
-            kill_process_group(pid, group);
+            kill_process_group(pid, group, child_reaped);
             break;
         }
         if (!child_reaped) {
@@ -492,7 +506,7 @@ static gs_process_status_t process_run_internal(
             if (waited == pid) child_reaped = 1;
             else if (waited < 0 && errno != EINTR) {
                 failed = 1;
-                kill_process_group(pid, group);
+                kill_process_group(pid, group, child_reaped);
                 break;
             }
         }
@@ -500,7 +514,7 @@ static gs_process_status_t process_run_internal(
             if (!timed_out && spec->timeout_ms != 0 &&
                 remaining_timeout(spec, deadline) == 0) {
                 timed_out = 1;
-                kill_process_group(pid, group);
+                kill_process_group(pid, group, child_reaped);
             }
             continue;
         }
@@ -511,7 +525,7 @@ static gs_process_status_t process_run_internal(
                 if (!buffer_append_limited(&out, chunk, (size_t)amount,
                                            spec->max_output_bytes, &truncated)) {
                     failed = 2;
-                    kill_process_group(pid, group);
+                    kill_process_group(pid, group, child_reaped);
                     break;
                 }
             } else if (amount == 0 || (amount < 0 && errno != EINTR)) {
@@ -526,7 +540,7 @@ static gs_process_status_t process_run_internal(
                 if (!buffer_append_limited(&err, chunk, (size_t)amount,
                                            spec->max_output_bytes, &truncated)) {
                     failed = 2;
-                    kill_process_group(pid, group);
+                    kill_process_group(pid, group, child_reaped);
                     break;
                 }
             } else if (amount == 0 || (amount < 0 && errno != EINTR)) {
@@ -538,7 +552,7 @@ static gs_process_status_t process_run_internal(
 
     close_fd(&out_pipe[0]);
     close_fd(&err_pipe[0]);
-    if (failed) kill_process_group(pid, group);
+    if (failed) kill_process_group(pid, group, child_reaped);
     while (!child_reaped && waitpid(pid, &child_status, 0) < 0) {
         if (errno != EINTR) {
             free(out.data);
@@ -606,12 +620,18 @@ gs_process_status_t gs_process_run_with_user_namespace(
 }
 
 
-gs_process_status_t gs_process_run_with_filesystem(
+/*
+ * Caminho unico para "rootfs + pivot_root": as duas funcoes publicas
+ * (com e sem security) usavam copias quase identicas e a variante com
+ * security nao validava mount_proc nem criava o ponto de montagem
+ * /proc. security == NULL significa "sem perfil de seguranca".
+ */
+static gs_process_status_t run_with_filesystem_common(
     const gs_process_spec_t *spec, gs_resource_group_t *group,
     const gs_namespace_config_t *namespaces,
     const gs_user_namespace_config_t *user_namespace,
     const gs_filesystem_config_t *filesystem,
-    gs_process_result_t *result)
+    const gs_security_config_t *security, gs_process_result_t *result)
 {
     gs_filesystem_root_t root = GS_FILESYSTEM_ROOT_INIT;
     gs_process_status_t status;
@@ -624,6 +644,8 @@ gs_process_status_t gs_process_run_with_filesystem(
          (namespaces->flags & GS_NAMESPACE_PID) == 0) ||
         spec->working_directory != NULL ||
         gs_filesystem_config_validate(filesystem) != GS_FILESYSTEM_OK ||
+        (security != NULL &&
+         gs_security_config_validate(security) != GS_SECURITY_OK) ||
         (user_namespace != NULL &&
          gs_user_namespace_config_validate(user_namespace) != GS_USER_NAMESPACE_OK) ||
         (group != NULL && (!group->active || group->group_fd < 0)))
@@ -669,11 +691,22 @@ gs_process_status_t gs_process_run_with_filesystem(
     }
 
     status = process_run_internal(spec, group, namespaces, user_namespace,
-                                  filesystem, &root, NULL, result);
+                                  filesystem, &root, security, result);
     if (gs_filesystem_cleanup_pivot_root(&root) != GS_FILESYSTEM_OK)
         status = GS_PROCESS_ERROR_SYSTEM;
     gs_filesystem_root_close(&root);
     return status;
+}
+
+gs_process_status_t gs_process_run_with_filesystem(
+    const gs_process_spec_t *spec, gs_resource_group_t *group,
+    const gs_namespace_config_t *namespaces,
+    const gs_user_namespace_config_t *user_namespace,
+    const gs_filesystem_config_t *filesystem,
+    gs_process_result_t *result)
+{
+    return run_with_filesystem_common(spec, group, namespaces, user_namespace,
+                                      filesystem, NULL, result);
 }
 
 const char *gs_process_status_string(gs_process_status_t status)
@@ -705,52 +738,7 @@ gs_process_status_t gs_process_run_with_filesystem_security(
     const gs_filesystem_config_t *filesystem,
     const gs_security_config_t *security, gs_process_result_t *result)
 {
-    gs_filesystem_root_t root = GS_FILESYSTEM_ROOT_INIT;
-    gs_process_status_t status;
-    size_t i;
-
-    if (!valid_spec(spec) || filesystem == NULL || security == NULL ||
-        result == NULL || namespaces == NULL ||
-        (namespaces->flags & GS_NAMESPACE_MOUNT) == 0 ||
-        spec->working_directory != NULL ||
-        gs_filesystem_config_validate(filesystem) != GS_FILESYSTEM_OK ||
-        gs_security_config_validate(security) != GS_SECURITY_OK ||
-        (user_namespace != NULL &&
-         gs_user_namespace_config_validate(user_namespace) != GS_USER_NAMESPACE_OK) ||
-        (group != NULL && (!group->active || group->group_fd < 0)))
-        return GS_PROCESS_ERROR_INVALID_ARGUMENT;
-
-    if (gs_filesystem_root_open(filesystem->rootfs_path, &root) != GS_FILESYSTEM_OK)
-        return GS_PROCESS_ERROR_SYSTEM;
-
-    if (filesystem->working_directory != NULL &&
-        filesystem->working_directory[0] != '\0') {
-        int fd = -1;
-        if (gs_filesystem_root_open_directory(&root, filesystem->working_directory,
-                1, 0700, &fd) != GS_FILESYSTEM_OK) {
-            gs_filesystem_root_close(&root);
-            return GS_PROCESS_ERROR_SYSTEM;
-        }
-        (void)close(fd);
-    }
-    for (i = 0; i < filesystem->mount_count; ++i) {
-        int fd = -1;
-        if (gs_filesystem_root_open_directory(&root,
-                filesystem->mounts[i].destination, 1, 0700, &fd) != GS_FILESYSTEM_OK) {
-            gs_filesystem_root_close(&root);
-            return GS_PROCESS_ERROR_SYSTEM;
-        }
-        (void)close(fd);
-    }
-    if (gs_filesystem_prepare_pivot_root(&root) != GS_FILESYSTEM_OK) {
-        gs_filesystem_root_close(&root);
-        return GS_PROCESS_ERROR_SYSTEM;
-    }
-
-    status = process_run_internal(spec, group, namespaces, user_namespace,
-                                  filesystem, &root, security, result);
-    if (gs_filesystem_cleanup_pivot_root(&root) != GS_FILESYSTEM_OK)
-        status = GS_PROCESS_ERROR_SYSTEM;
-    gs_filesystem_root_close(&root);
-    return status;
+    if (security == NULL) return GS_PROCESS_ERROR_INVALID_ARGUMENT;
+    return run_with_filesystem_common(spec, group, namespaces, user_namespace,
+                                      filesystem, security, result);
 }

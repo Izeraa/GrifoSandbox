@@ -5,6 +5,7 @@
 #include <linux/capability.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
+#include <sched.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -15,6 +16,12 @@
 #ifndef CAP_LAST_CAP
 #define CAP_LAST_CAP 40
 #endif
+/* Flags de clone(2) que criam namespaces. CLONE_NEWTIME (0x80) fica de fora:
+ * em clone() esse bit e do sinal de termino e so vale em clone3/unshare. */
+#define GS_CLONE_NEW_MASK ((uint32_t)(CLONE_NEWNS | CLONE_NEWCGROUP | \
+                                      CLONE_NEWUTS | CLONE_NEWIPC | \
+                                      CLONE_NEWUSER | CLONE_NEWPID | \
+                                      CLONE_NEWNET))
 #define DENY_SYSCALL(nr) BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (nr), 0, 1), BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (EPERM & SECCOMP_RET_DATA))
 static int capability_last(void)
 {
@@ -167,6 +174,66 @@ static int install_syscall_denylist(void)
 #endif
 #ifdef __NR_unshare
         DENY_SYSCALL(__NR_unshare),
+#endif
+#ifdef __NR_clone
+        /* unshare/setns ja sao negados, mas clone(CLONE_NEWUSER|...) cria os
+         * mesmos namespaces (e expoe a mesma superficie do kernel). Os flags
+         * estao em args[0]; a palavra baixa fica no offset base porque x86_64
+         * e aarch64 sao little-endian. clone() sem CLONE_NEW* segue liberado
+         * (fork/threads). O A register e recarregado com nr ao final. */
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_clone, 0, 4),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
+                 (uint32_t)offsetof(struct seccomp_data, args[0])),
+        BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, GS_CLONE_NEW_MASK, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (EPERM & SECCOMP_RET_DATA)),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
+                 (uint32_t)offsetof(struct seccomp_data, nr)),
+#endif
+#ifdef __NR_clone3
+        /* clone3 passa os flags por ponteiro: o BPF nao consegue inspecionar.
+         * ENOSYS (nao EPERM) faz glibc/musl cairem para clone(), que e filtrado
+         * acima; e a mesma abordagem do perfil padrao do Docker. */
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_clone3, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (ENOSYS & SECCOMP_RET_DATA)),
+#endif
+#ifdef __NR_kexec_file_load
+        DENY_SYSCALL(__NR_kexec_file_load),
+#endif
+#ifdef __NR_acct
+        DENY_SYSCALL(__NR_acct),
+#endif
+#ifdef __NR_quotactl
+        DENY_SYSCALL(__NR_quotactl),
+#endif
+#ifdef __NR_quotactl_fd
+        DENY_SYSCALL(__NR_quotactl_fd),
+#endif
+#ifdef __NR_lookup_dcookie
+        DENY_SYSCALL(__NR_lookup_dcookie),
+#endif
+#ifdef __NR_syslog
+        DENY_SYSCALL(__NR_syslog),
+#endif
+#ifdef __NR_settimeofday
+        DENY_SYSCALL(__NR_settimeofday),
+#endif
+#ifdef __NR_clock_settime
+        DENY_SYSCALL(__NR_clock_settime),
+#endif
+#ifdef __NR_clock_adjtime
+        DENY_SYSCALL(__NR_clock_adjtime),
+#endif
+#ifdef __NR_adjtimex
+        DENY_SYSCALL(__NR_adjtimex),
+#endif
+#ifdef __NR_iopl
+        DENY_SYSCALL(__NR_iopl),
+#endif
+#ifdef __NR_ioperm
+        DENY_SYSCALL(__NR_ioperm),
+#endif
+#ifdef __NR_uselib
+        DENY_SYSCALL(__NR_uselib),
 #endif
 #ifdef __NR_keyctl
         DENY_SYSCALL(__NR_keyctl),

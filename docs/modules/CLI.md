@@ -15,8 +15,35 @@ make            # gera build/libgrifosandbox.a e build/grifo-sandbox
 ```
 
 `run` executa o comando direto, sem shell implícito, captura stdout
-e stderr separados e repassa os dois. O comando roda no seu próprio
-grupo de processos, com timeout e limite de captura opcionais.
+e stderr separados e repassa os dois. O comando roda na sua própria
+sessão/grupo de processos, com timeout opcional.
+
+A captura é **limitada a 64 MiB por fluxo por padrão** (sem limite a saída
+cresceria na RAM do host sem parar). `--max-output BYTES` ajusta o limite e
+`--max-output 0` volta a ilimitado. `--timeout` aceita de 0 (sem timeout) até
+4294967295 ms; valores maiores ou negativos são recusados (antes, 4294967296
+virava 0, isto é, sem timeout). O ambiente do comando é filtrado
+(PATH, LANG, LC_ALL, TZ e `--env`), inclusive dentro de PID namespace.
+
+## `serve` / `api`
+
+`serve --socket S --clients ARQ` cria o socket com modo 0600. Cada pedido
+precisa chegar em 5 s, caber em 8 KiB e terminar em `\n` (pedido truncado é
+recusado, não executado); o comando roda com timeout de 60 s, saída de até
+16 MiB e o mesmo ambiente filtrado do `run`. O servidor ignora SIGPIPE. O
+`api` lê a resposta em fluxo, sem limite de 8 KiB. A permissão (`read`,
+`execute`...) ainda é declarada pelo cliente: só `read` é recusado; política
+de permissão por cliente fica pendente.
+
+## Pacotes zip (`distro pack/unpack`, `env snapshot/restore`)
+
+O zip guarda arquivos, diretórios (inclusive vazios) e symlinks (como link)
+com o modo Unix. A extração usa o diretório central, confere todos os limites
+e o CRC, recusa nomes absolutos, com `..` ou NUL e recusa escrever através de
+symlink existente (zip-slip). Tipos não suportados (dispositivos, FIFOs) e
+limites (65535 entradas, 4 GiB, sem ZIP64) fazem o `pack` falhar em vez de
+produzir um pacote incompleto. `env create --distro` recria symlinks como
+symlink e nunca os segue.
 
 ## Códigos de saída
 

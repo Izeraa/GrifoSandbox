@@ -5,7 +5,16 @@
 set -u
 BIN=${1:-./build/grifo-sandbox}
 fail=0
+if [ ! -d build/distros ]; then
+    echo "SKIP nenhuma falsa distro construida (rode as receitas scripts/build-*-distro.sh)"
+    exit 0
+fi
+if ! "$BIN" run --user-namespace -- /bin/true >/dev/null 2>&1; then
+    echo "SKIP user namespace indisponivel neste host"
+    exit 0
+fi
 for distro in build/distros/*/; do
+    [ -d "$distro" ] || continue
     name=$(basename "$distro")
     if ! "$BIN" distro verify "$distro" >/dev/null 2>&1; then
         echo "FAIL $name: integridade recusada"
@@ -27,7 +36,4 @@ for distro in build/distros/*/; do
         fail=1
     fi
 done
-if [ ! -d build/distros ]; then
-    echo "SKIP nenhuma falsa distro construida (rode as receitas scripts/build-*-distro.sh)"
-fi
 exit $fail

@@ -3,6 +3,9 @@ AR ?= ar
 CFLAGS ?= -std=c11 -Wall -Wextra -Wpedantic -Werror -O2
 CPPFLAGS ?= -Iinclude -Ithird_party/sqlite
 BUILD_DIR := build
+# Dependencias de header geradas pelo compilador (build/*.d): editar um .h
+# recompila quem o inclui, sem depender de lista manual.
+DEPFLAGS := -MMD -MP
 LIB := $(BUILD_DIR)/libgrifosandbox.a
 CLI := $(BUILD_DIR)/grifo-sandbox
 TEST_CORE := $(BUILD_DIR)/test_core
@@ -17,6 +20,8 @@ TEST_PID_MANAGER := $(BUILD_DIR)/test_pid_manager
 TEST_DISTRIBUTION := $(BUILD_DIR)/test_distribution
 TEST_DEPENDENCY := $(BUILD_DIR)/test_dependency
 TEST_DEPENDENCY_GATE := $(BUILD_DIR)/test_dependency_gate
+TEST_JOURNAL := $(BUILD_DIR)/test_journal
+TEST_SECURITY_DENYLIST := $(BUILD_DIR)/test_security_denylist
 TEST_DEPENDENCY_FIXTURE := $(BUILD_DIR)/libgrifo_dependency_fixture.so
 RPATH_FIXTURE_DIR := $(BUILD_DIR)/rpath_fixture
 RPATH_FIXTURE_B := $(RPATH_FIXTURE_DIR)/libB/libgrifo_rpath_b.so
@@ -63,7 +68,7 @@ CONTEXT_CYCLE_ROOT := $(CONTEXT_CYCLE_DIR)/bin/test_context_cycle_tree
 SOURCES := src/core/runtime.c src/runtime/process.c src/runtime/resource.c src/runtime/namespace.c src/runtime/user_namespace.c src/runtime/filesystem.c src/runtime/fd_manager.c src/runtime/security.c src/runtime/pid_manager.c src/runtime/dependency.c src/runtime/distribution.c src/runtime/journal.c
 OBJECTS := $(BUILD_DIR)/runtime.o $(BUILD_DIR)/process.o $(BUILD_DIR)/resource.o $(BUILD_DIR)/namespace.o $(BUILD_DIR)/user_namespace.o $(BUILD_DIR)/filesystem.o $(BUILD_DIR)/fd_manager.o $(BUILD_DIR)/security.o $(BUILD_DIR)/pid_manager.o $(BUILD_DIR)/dependency.o $(BUILD_DIR)/distribution.o $(BUILD_DIR)/journal.o
 
-.PHONY: all clean test
+.PHONY: all clean test sanitize
 
 all: $(LIB) $(CLI)
 
@@ -71,31 +76,31 @@ $(BUILD_DIR):
 	mkdir -p $@
 
 $(BUILD_DIR)/runtime.o: src/core/runtime.c include/grifo_sandbox/core.h | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+	$(CC) $(CPPFLAGS) $(DEPFLAGS) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/process.o: src/runtime/process.c src/runtime/fd_manager.c include/grifo_sandbox/fd_manager.h include/grifo_sandbox/process.h include/grifo_sandbox/resource.h include/grifo_sandbox/namespace.h include/grifo_sandbox/user_namespace.h include/grifo_sandbox/security.h include/grifo_sandbox/pid_manager.h | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+	$(CC) $(CPPFLAGS) $(DEPFLAGS) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/fd_manager.o: src/runtime/fd_manager.c include/grifo_sandbox/fd_manager.h | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+	$(CC) $(CPPFLAGS) $(DEPFLAGS) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/security.o: src/runtime/security.c include/grifo_sandbox/security.h | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+	$(CC) $(CPPFLAGS) $(DEPFLAGS) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/resource.o: src/runtime/resource.c include/grifo_sandbox/resource.h | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+	$(CC) $(CPPFLAGS) $(DEPFLAGS) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/namespace.o: src/runtime/namespace.c include/grifo_sandbox/namespace.h | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+	$(CC) $(CPPFLAGS) $(DEPFLAGS) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/user_namespace.o: src/runtime/user_namespace.c include/grifo_sandbox/user_namespace.h | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+	$(CC) $(CPPFLAGS) $(DEPFLAGS) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/filesystem.o: src/runtime/filesystem.c include/grifo_sandbox/filesystem.h | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+	$(CC) $(CPPFLAGS) $(DEPFLAGS) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/pid_manager.o: src/runtime/pid_manager.c include/grifo_sandbox/pid_manager.h include/grifo_sandbox/security.h | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+	$(CC) $(CPPFLAGS) $(DEPFLAGS) $(CFLAGS) -c $< -o $@
 
 # SQLite próprio (third_party/sqlite, gerado por scripts/build-sqlite.sh
 # a partir do MyFriend): o Dependency Manager não depende do sqlite3
@@ -103,19 +108,19 @@ $(BUILD_DIR)/pid_manager.o: src/runtime/pid_manager.c include/grifo_sandbox/pid_
 SQLITE_DIR := third_party/sqlite
 SQLITE_OBJ := $(BUILD_DIR)/sqlite3.o
 $(SQLITE_DIR)/sqlite3.c:
-	./scripts/build-sqlite.sh
+	sh scripts/build-sqlite.sh
 $(SQLITE_OBJ): $(SQLITE_DIR)/sqlite3.c $(SQLITE_DIR)/sqlite3.h | $(BUILD_DIR)
 	$(CC) -O2 -DSQLITE_THREADSAFE=1 -DSQLITE_OMIT_LOAD_EXTENSION -c $< -o $@
 SQLITE_LIBS := -lpthread -ldl -lm
 
 $(BUILD_DIR)/dependency.o: src/runtime/dependency.c include/grifo_sandbox/dependency.h $(SQLITE_DIR)/sqlite3.h | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) -I$(SQLITE_DIR) $(CFLAGS) -c $< -o $@
+	$(CC) $(CPPFLAGS) -I$(SQLITE_DIR) $(DEPFLAGS) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/distribution.o: src/runtime/distribution.c include/grifo_sandbox/distribution.h | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+	$(CC) $(CPPFLAGS) $(DEPFLAGS) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/journal.o: src/runtime/journal.c include/grifo_sandbox/journal.h | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+	$(CC) $(CPPFLAGS) $(DEPFLAGS) $(CFLAGS) -c $< -o $@
 
 $(LIB): $(OBJECTS)
 	$(AR) rcs $@ $^
@@ -298,8 +303,16 @@ $(TEST_DEPENDENCY_GRAPH_EDGES): tests/test_dependency_graph_edges.c $(LIB) $(CON
 $(TEST_DEPENDENCY): tests/test_dependency.c $(LIB) $(TEST_DEPENDENCY_FIXTURE) $(SQLITE_OBJ) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(TEST_DEPENDENCY_FIXTURE) $(LIB) $(SQLITE_OBJ) -Wl,-rpath,'$$ORIGIN' $(SQLITE_LIBS) -o $@
 
-test: build/grifo-sandbox $(TEST_DEPENDENCY_GATE) $(TEST_DISTRIBUTION) $(TEST_CORE) $(TEST_PROCESS) $(TEST_PROCFS_HELPER) $(TEST_RESOURCE) $(TEST_NAMESPACE) $(TEST_USER_NAMESPACE) $(TEST_USER_NAMESPACE_INTEGRATION) $(TEST_FILESYSTEM) $(TEST_PID_MANAGER) $(TEST_DEPENDENCY) $(TEST_DEPENDENCY_RPATH) $(TEST_DEPENDENCY_CONTEXT) $(TEST_DEPENDENCY_GRAPH_EDGES) $(CONTEXT_CYCLE_ROOT) $(TEST_DEPENDENCY_PRECEDENCE) $(TEST_DEPENDENCY_ANCESTRAL_RPATH) $(TEST_DEPENDENCY_ABSOLUTE_NEEDED) $(TEST_DEPENDENCY_RELATIVE_NEEDED)
+$(TEST_JOURNAL): tests/test_journal.c $(LIB) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -o $@
+
+$(TEST_SECURITY_DENYLIST): tests/test_security_denylist.c $(LIB) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -o $@
+
+test: build/grifo-sandbox build/grifo-sandbox.bin $(TEST_JOURNAL) $(TEST_SECURITY_DENYLIST) $(TEST_DEPENDENCY_GATE) $(TEST_DISTRIBUTION) $(TEST_CORE) $(TEST_PROCESS) $(TEST_PROCFS_HELPER) $(TEST_RESOURCE) $(TEST_NAMESPACE) $(TEST_USER_NAMESPACE) $(TEST_USER_NAMESPACE_INTEGRATION) $(TEST_FILESYSTEM) $(TEST_PID_MANAGER) $(TEST_DEPENDENCY) $(TEST_DEPENDENCY_RPATH) $(TEST_DEPENDENCY_CONTEXT) $(TEST_DEPENDENCY_GRAPH_EDGES) $(CONTEXT_CYCLE_ROOT) $(TEST_DEPENDENCY_PRECEDENCE) $(TEST_DEPENDENCY_ANCESTRAL_RPATH) $(TEST_DEPENDENCY_ABSOLUTE_NEEDED) $(TEST_DEPENDENCY_RELATIVE_NEEDED)
 	./$(TEST_DEPENDENCY_GATE)
+	./$(TEST_JOURNAL)
+	./$(TEST_SECURITY_DENYLIST)
 	./$(TEST_DISTRIBUTION)
 	./$(TEST_CORE)
 	./$(TEST_PROCESS) ./$(TEST_PROCFS_HELPER)
@@ -323,9 +336,32 @@ test: build/grifo-sandbox $(TEST_DEPENDENCY_GATE) $(TEST_DISTRIBUTION) $(TEST_CO
 	./$(TEST_DEPENDENCY_RELATIVE_NEEDED) $(RELATIVE_NEEDED_ROOT) $(RELATIVE_NEEDED_DIR) $(RELATIVE_NEEDED_LIB)
 	sh tests/test_dependency_negative.sh ./build/grifo-sandbox
 	sh tests/test_distros.sh ./build/grifo-sandbox
+	sh tests/test_contract.sh
+	sh tests/test_capabilities.sh
+	sh tests/test_negative_isolation.sh
+	sh tests/test_profile_matrix.sh
+	sh tests/test_sh_equivalence.sh
+	sh tests/test_cli_hardening.sh
 
 clean:
-	rm -rf $(BUILD_DIR)
+	rm -rf $(BUILD_DIR) build-san
 
 $(TEST_DEPENDENCY_GATE): tests/test_dependency_gate.c $(LIB) $(SQLITE_OBJ) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) $(SQLITE_OBJ) $(SQLITE_LIBS) -o $@
+
+# Testes unitarios sob AddressSanitizer + UBSan (build separado em build-san).
+# Leak check so nos que nao fazem fork/seccomp (o LSan nao convive com eles).
+SAN_DIR := build-san
+SAN_CFLAGS := -std=c11 -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
+SAN_LEAK_TESTS := test_core test_distribution test_journal test_filesystem test_namespace test_user_namespace test_resource test_dependency test_dependency_gate
+SAN_FORK_TESTS := test_process test_pid_manager test_security_denylist
+sanitize:
+	$(MAKE) BUILD_DIR=$(SAN_DIR) CFLAGS="$(SAN_CFLAGS)" CC="$(CC) -fsanitize=address,undefined" \
+		$(addprefix $(SAN_DIR)/,$(SAN_LEAK_TESTS) $(SAN_FORK_TESTS))
+	$(CC) -std=c11 -static tests/test_procfs_helper.c -o $(SAN_DIR)/test_procfs_helper
+	set -e; for t in $(SAN_LEAK_TESTS); do ASAN_OPTIONS=detect_leaks=1 ./$(SAN_DIR)/$$t; done
+	set -e; ASAN_OPTIONS=detect_leaks=0 ./$(SAN_DIR)/test_process ./$(SAN_DIR)/test_procfs_helper
+	set -e; ASAN_OPTIONS=detect_leaks=0 ./$(SAN_DIR)/test_pid_manager
+	set -e; ASAN_OPTIONS=detect_leaks=0 ./$(SAN_DIR)/test_security_denylist
+
+-include $(wildcard $(BUILD_DIR)/*.d)

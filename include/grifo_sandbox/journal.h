@@ -15,10 +15,15 @@ typedef enum gs_journal_status {
     GS_JOURNAL_ERROR_IO,
     GS_JOURNAL_ERROR_EMPTY
 } gs_journal_status_t;
+/* Limites de campo (incluem o NUL). push recusa valores maiores com
+   GS_JOURNAL_ERROR_INVALID_ARGUMENT em vez de gravar uma linha que a
+   leitura nao conseguiria reaproveitar. */
+#define GS_JOURNAL_STATE_MAX 32
+#define GS_JOURNAL_DESCRIPTION_MAX 256
 typedef struct gs_journal_entry {
     uint64_t id;
-    char state[32];
-    char description[256];
+    char state[GS_JOURNAL_STATE_MAX];
+    char description[GS_JOURNAL_DESCRIPTION_MAX];
 } gs_journal_entry_t;
 /* Empilha operação; id é sequencial a partir do arquivo. */
 gs_journal_status_t gs_journal_push(const char *path, const char *state,

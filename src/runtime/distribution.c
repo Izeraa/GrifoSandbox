@@ -4,8 +4,10 @@
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 
@@ -181,6 +183,19 @@ static int valid_entry(const char *entry)
     return 1;
 }
 
+/* entry_sha256 do manifesto: exatamente 64 digitos hexadecimais minusculos
+   (o formato que register grava e verify compara). */
+static int valid_sha256_hex(const char *value)
+{
+    size_t i;
+    if (value == NULL || strlen(value) != 64) return 0;
+    for (i = 0; i < 64; i++) {
+        char c = value[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return 0;
+    }
+    return 1;
+}
+
 static int join_path(char *out, size_t out_size, const char *dir, const char *name)
 {
     int written = snprintf(out, out_size, "%s/%s", dir, name);
@@ -270,7 +285,7 @@ gs_distribution_status_t gs_distribution_inspect(
     }
     fclose(manifest);
     if (seen != 63 || !valid_field(info->name, GS_DISTRIBUTION_NAME_MAX) ||
-        !valid_entry(info->entry) || strlen(info->entry_sha256) != 64)
+        !valid_entry(info->entry) || !valid_sha256_hex(info->entry_sha256))
         return GS_DISTRIBUTION_ERROR_INTEGRITY;
     return GS_DISTRIBUTION_OK;
 }
@@ -342,10 +357,46 @@ static int copy_file(const char *source, const char *target, mode_t mode)
             fclose(in); fclose(out); return -1;
         }
     }
-    if (ferror(in) || fclose(out) != 0) { fclose(in); return -1; }
+    if (ferror(in)) {
+        /* antes, este caminho vazava o descritor de "out" */
+        fclose(in); fclose(out); return -1;
+    }
     fclose(in);
+    if (fclose(out) != 0) return -1;
     (void)chmod(target, mode & 0777);
     return 0;
+}
+
+/* Resolve "path" ou, se ele ainda nao existe, o diretorio pai dele. */
+static int resolve_path_or_parent(const char *path, char *out)
+{
+    char copy[PATH_MAX];
+    size_t length = strlen(path);
+    char *slash;
+    if (realpath(path, out) != NULL) return 0;
+    if (length == 0 || length >= sizeof(copy)) return -1;
+    memcpy(copy, path, length + 1);
+    while (length > 1 && copy[length - 1] == '/') copy[--length] = '\0';
+    slash = strrchr(copy, '/');
+    if (slash == NULL) return realpath(".", out) != NULL ? 0 : -1;
+    if (slash == copy) copy[1] = '\0'; else *slash = '\0';
+    return realpath(copy, out) != NULL ? 0 : -1;
+}
+
+/* 1 se target e a propria origem ou esta dentro dela. Copiar uma arvore
+   para dentro de si mesma cria uma recursao (copy_tree enxerga o diretorio
+   recem-criado) e lixo ate estourar o limite de caminho. */
+static int target_inside_source(const char *source, const char *target)
+{
+    char real_source[PATH_MAX], real_target[PATH_MAX];
+    size_t length;
+    if (realpath(source, real_source) == NULL ||
+        resolve_path_or_parent(target, real_target) != 0)
+        return 0; /* nao resolveu: copy_tree falha sozinha */
+    length = strlen(real_source);
+    return strncmp(real_target, real_source, length) == 0 &&
+           (real_target[length] == '\0' || real_target[length] == '/' ||
+            length == 1 /* origem e "/" */);
 }
 
 static int copy_tree(const char *source, const char *target)
@@ -398,6 +449,8 @@ gs_distribution_status_t gs_distribution_backup(const char *directory,
         return GS_DISTRIBUTION_ERROR_INVALID_ARGUMENT;
     status = gs_distribution_verify(directory);
     if (status != GS_DISTRIBUTION_OK) return status;
+    if (target_inside_source(directory, backup_directory))
+        return GS_DISTRIBUTION_ERROR_INVALID_ARGUMENT;
     if (copy_tree(directory, backup_directory) != 0)
         return GS_DISTRIBUTION_ERROR_SYSTEM;
     return gs_distribution_verify(backup_directory);
@@ -412,6 +465,8 @@ gs_distribution_status_t gs_distribution_restore(const char *backup_directory,
         return GS_DISTRIBUTION_ERROR_INVALID_ARGUMENT;
     status = gs_distribution_verify(backup_directory);
     if (status != GS_DISTRIBUTION_OK) return status;
+    if (target_inside_source(backup_directory, directory))
+        return GS_DISTRIBUTION_ERROR_INVALID_ARGUMENT;
     if (copy_tree(backup_directory, directory) != 0)
         return GS_DISTRIBUTION_ERROR_SYSTEM;
     return gs_distribution_verify(directory);

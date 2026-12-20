@@ -17,7 +17,7 @@ Provado: registro, listagem, verificação com hash idêntico ao
 `sha256sum` do sistema e recusa após adulterar um byte da entrada.
 Backup e restauração implementados no mesmo degrau:
 `gs_distribution_backup` verifica, copia a árvore recursivamente
-(recusando symlinks) e verifica a cópia; `gs_distribution_restore`
+(recusando symlinks e recusando destino dentro da própria origem) e verifica a cópia; `gs_distribution_restore`
 só restaura de backup verificado e verifica o destino. CLI:
 `distro backup DIR BACKUP` e `distro restore BACKUP DIR`. Provado:
 backup, adulteração detectada no original, restauração íntegra e

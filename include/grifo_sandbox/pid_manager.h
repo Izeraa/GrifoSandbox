@@ -56,6 +56,19 @@ gs_pid_status_t gs_pid_manager_supervise_with_security(
     const gs_security_config_t *security,
     gs_pid_result_t *result);
 
+/*
+ * Como gs_pid_manager_supervise_with_security, mas o workload roda com o
+ * ambiente envp (vetor terminado em NULL, passado a execvpe; vetor vazio =
+ * ambiente vazio). envp == NULL herda o ambiente do supervisor. Necessario
+ * para que gs_process_spec_t.envp valha tambem dentro de um PID namespace.
+ */
+gs_pid_status_t gs_pid_manager_supervise_with_environment(
+    const char *const argv[],
+    const gs_pid_config_t *config,
+    const gs_security_config_t *security,
+    const char *const envp[],
+    gs_pid_result_t *result);
+
 const char *gs_pid_status_string(gs_pid_status_t status);
 
 #ifdef __cplusplus

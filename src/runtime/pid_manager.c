@@ -51,6 +51,7 @@ static gs_pid_status_t gs_pid_manager_supervise_internal(
     const char *const argv[],
     const gs_pid_config_t *config,
     const gs_security_config_t *security,
+    const char *const envp[],
     gs_pid_result_t *result)
 {
 #ifdef __linux__
@@ -118,7 +119,10 @@ static gs_pid_status_t gs_pid_manager_supervise_internal(
         (void)sigaction(SIGQUIT, &defaults, NULL);
         if (security != NULL && gs_security_apply(security) != GS_SECURITY_OK)
             _exit(126);
-        execvp(argv[0], (char *const *)argv);
+        if (envp != NULL)
+            execvpe(argv[0], (char *const *)argv, (char *const *)envp);
+        else
+            execvp(argv[0], (char *const *)argv);
         _exit(errno == ENOENT ? 127 : 126);
     }
 
@@ -219,6 +223,7 @@ static gs_pid_status_t gs_pid_manager_supervise_internal(
     (void)argv;
     (void)config;
     (void)security;
+    (void)envp;
     (void)result;
     return GS_PID_ERROR_SYSTEM;
 #endif
@@ -229,7 +234,7 @@ gs_pid_status_t gs_pid_manager_supervise(
     const gs_pid_config_t *config,
     gs_pid_result_t *result)
 {
-    return gs_pid_manager_supervise_internal(argv, config, NULL, result);
+    return gs_pid_manager_supervise_internal(argv, config, NULL, NULL, result);
 }
 
 gs_pid_status_t gs_pid_manager_supervise_with_security(
@@ -238,7 +243,17 @@ gs_pid_status_t gs_pid_manager_supervise_with_security(
     const gs_security_config_t *security,
     gs_pid_result_t *result)
 {
-    return gs_pid_manager_supervise_internal(argv, config, security, result);
+    return gs_pid_manager_supervise_internal(argv, config, security, NULL, result);
+}
+
+gs_pid_status_t gs_pid_manager_supervise_with_environment(
+    const char *const argv[],
+    const gs_pid_config_t *config,
+    const gs_security_config_t *security,
+    const char *const envp[],
+    gs_pid_result_t *result)
+{
+    return gs_pid_manager_supervise_internal(argv, config, security, envp, result);
 }
 
 const char *gs_pid_status_string(gs_pid_status_t status)

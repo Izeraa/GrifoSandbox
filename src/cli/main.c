@@ -27,7 +27,11 @@
 #include <sqlite3.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <signal.h>
+#include <sys/time.h>
+#include <time.h>
 #include <errno.h>
+#include <limits.h>
 #include <dirent.h>
 #include <sys/socket.h>
 #include <fcntl.h>
@@ -73,10 +77,12 @@ static int parse_unsigned(const char *text, unsigned long *value)
 {
     char *end = NULL;
     unsigned long parsed;
-    if (text == NULL || *text == '\0')
+    /* strtoul aceita espacos, '+' e '-' ("-1" viraria ULONG_MAX): so digitos. */
+    if (text == NULL || *text < '0' || *text > '9')
         return -1;
+    errno = 0;
     parsed = strtoul(text, &end, 10);
-    if (end == text || *end != '\0')
+    if (errno == ERANGE || end == text || *end != '\0')
         return -1;
     *value = parsed;
     return 0;
@@ -188,9 +194,12 @@ static void distro_print(const char *directory,
            directory);
 }
 
-/* Pacote zip da falsa distro: a pasta guardada em zip é a cópia
-   limpa; extraiu de novo, está novo. ZIP sem compressão (stored),
-   escrito e lido aqui mesmo, sem depender de ferramenta do host. */
+/* Pacote zip da falsa distro / do ambiente: a pasta guardada em zip é a
+   cópia limpa; extraiu de novo, está novo. ZIP sem compressão (stored),
+   escrito e lido aqui mesmo, sem depender de ferramenta do host.
+   Guarda arquivos, diretórios (inclusive vazios) e symlinks (como link,
+   nunca seguidos) com o modo Unix no atributo externo. A leitura usa o
+   diretório central e confere cada limite antes de tocar no buffer. */
 static uint32_t zip_crc32(const unsigned char *data, size_t size)
 {
     uint32_t crc = 0xFFFFFFFFu;
@@ -204,11 +213,32 @@ static uint32_t zip_crc32(const unsigned char *data, size_t size)
     return crc ^ 0xFFFFFFFFu;
 }
 
+struct zip_entry {
+    char name[512];
+    uint32_t crc;
+    uint32_t size;
+    uint32_t offset;
+    uint32_t mode; /* st_mode: tipo + permissões */
+};
+
+#define ZIP_MAX_ENTRIES 65535u /* sem ZIP64 */
+static struct zip_entry *zip_entries;
+static size_t zip_entry_count, zip_entry_capacity;
+static int zip_io_error;
+static dev_t zip_self_dev;
+static ino_t zip_self_ino;
+
+static void zip_write_bytes(FILE *file, const void *data, size_t size)
+{
+    if (size > 0 && fwrite(data, 1, size, file) != size)
+        zip_io_error = 1;
+}
+
 static void zip_write16(FILE *file, uint16_t value)
 {
     unsigned char bytes[2] = { (unsigned char)value,
                                (unsigned char)(value >> 8) };
-    (void)!fwrite(bytes, 1, 2, file);
+    zip_write_bytes(file, bytes, 2);
 }
 
 static void zip_write32(FILE *file, uint32_t value)
@@ -217,89 +247,138 @@ static void zip_write32(FILE *file, uint32_t value)
                                (unsigned char)(value >> 8),
                                (unsigned char)(value >> 16),
                                (unsigned char)(value >> 24) };
-    (void)!fwrite(bytes, 1, 4, file);
+    zip_write_bytes(file, bytes, 4);
 }
 
-struct zip_entry {
-    char name[512];
-    uint32_t crc;
-    uint32_t size;
-    uint32_t offset;
-    uint32_t mode;
-};
-
-static struct zip_entry zip_entries[4096];
-static int zip_entry_count;
+static int zip_add_entry(FILE *zip, const char *relative, uint32_t mode,
+                         const unsigned char *data, size_t size)
+{
+    struct zip_entry *record;
+    long position;
+    size_t name_length = strlen(relative);
+    int is_dir = S_ISDIR(mode);
+    if (zip_entry_count >= ZIP_MAX_ENTRIES || size > 0xFFFFFFF0u ||
+        name_length + (is_dir ? 1u : 0u) >= sizeof(record->name)) {
+        fprintf(stderr, "grifo-sandbox: zip: limite excedido em %s\n", relative);
+        return -1;
+    }
+    if (zip_entry_count == zip_entry_capacity) {
+        size_t capacity = zip_entry_capacity == 0 ? 256 : zip_entry_capacity * 2;
+        struct zip_entry *grown = realloc(zip_entries, capacity * sizeof(*grown));
+        if (grown == NULL)
+            return -1;
+        zip_entries = grown;
+        zip_entry_capacity = capacity;
+    }
+    position = ftell(zip);
+    if (position < 0 || (unsigned long)position > 0xFFFFFFF0ul)
+        return -1;
+    record = &zip_entries[zip_entry_count++];
+    snprintf(record->name, sizeof(record->name), "%s%s", relative,
+             is_dir ? "/" : "");
+    record->crc = zip_crc32(data, size);
+    record->size = (uint32_t)size;
+    record->offset = (uint32_t)position;
+    record->mode = mode & (S_IFMT | 0777);
+    zip_write32(zip, 0x04034b50u);
+    zip_write16(zip, 20);
+    zip_write16(zip, 0);
+    zip_write16(zip, 0);
+    zip_write16(zip, 0);
+    zip_write16(zip, 0);
+    zip_write32(zip, record->crc);
+    zip_write32(zip, record->size);
+    zip_write32(zip, record->size);
+    zip_write16(zip, (uint16_t)strlen(record->name));
+    zip_write16(zip, 0);
+    zip_write_bytes(zip, record->name, strlen(record->name));
+    zip_write_bytes(zip, data, size);
+    return zip_io_error ? -1 : 0;
+}
 
 static int zip_pack_tree(FILE *zip, const char *root, const char *relative)
 {
     char path[1024];
     DIR *dir;
     struct dirent *entry;
-    snprintf(path, sizeof(path), "%s%s%s", root,
-             relative[0] ? "/" : "", relative);
+    int written = snprintf(path, sizeof(path), "%s%s%s", root,
+                           relative[0] ? "/" : "", relative);
+    if (written < 0 || (size_t)written >= sizeof(path))
+        return -1;
     dir = opendir(path);
     if (dir == NULL)
         return -1;
     while ((entry = readdir(dir)) != NULL) {
         char child_rel[512], child_path[1024];
         struct stat st;
+        int rel_len, path_len;
         if (strcmp(entry->d_name, ".") == 0 ||
             strcmp(entry->d_name, "..") == 0)
             continue;
-        snprintf(child_rel, sizeof(child_rel), "%s%s%s", relative,
-                 relative[0] ? "/" : "", entry->d_name);
-        snprintf(child_path, sizeof(child_path), "%s/%s", root, child_rel);
-        if (lstat(child_path, &st) != 0) {
+        rel_len = snprintf(child_rel, sizeof(child_rel), "%s%s%s", relative,
+                           relative[0] ? "/" : "", entry->d_name);
+        path_len = snprintf(child_path, sizeof(child_path), "%s/%s", root,
+                            child_rel);
+        if (rel_len < 0 || (size_t)rel_len >= sizeof(child_rel) ||
+            path_len < 0 || (size_t)path_len >= sizeof(child_path) ||
+            lstat(child_path, &st) != 0) {
+            fprintf(stderr, "grifo-sandbox: zip: caminho longo demais ou ilegivel: %s\n",
+                    entry->d_name);
             closedir(dir);
             return -1;
         }
         if (S_ISDIR(st.st_mode)) {
-            if (zip_pack_tree(zip, root, child_rel) != 0) {
+            if (zip_add_entry(zip, child_rel, st.st_mode, NULL, 0) != 0 ||
+                zip_pack_tree(zip, root, child_rel) != 0) {
+                closedir(dir);
+                return -1;
+            }
+        } else if (S_ISLNK(st.st_mode)) {
+            char target[1024];
+            ssize_t length = readlink(child_path, target, sizeof(target));
+            if (length < 0 || (size_t)length >= sizeof(target) ||
+                zip_add_entry(zip, child_rel, S_IFLNK | 0777,
+                              (const unsigned char *)target,
+                              (size_t)length) != 0) {
                 closedir(dir);
                 return -1;
             }
         } else if (S_ISREG(st.st_mode)) {
-            FILE *input = fopen(child_path, "rb");
+            FILE *input;
             unsigned char *data;
-            long size;
-            struct zip_entry *record;
-            if (input == NULL || zip_entry_count >= 4096) {
+            int status;
+            if (st.st_dev == zip_self_dev && st.st_ino == zip_self_ino)
+                continue; /* o próprio zip dentro da árvore */
+            input = fopen(child_path, "rb");
+            if (input == NULL || st.st_size < 0 || st.st_size > 0xFFFFFFF0ll) {
+                if (input != NULL) fclose(input);
+                fprintf(stderr, "grifo-sandbox: zip: nao leu %s\n", child_rel);
                 closedir(dir);
                 return -1;
             }
-            fseek(input, 0, SEEK_END);
-            size = ftell(input);
-            fseek(input, 0, SEEK_SET);
-            data = malloc(size > 0 ? (size_t)size : 1);
+            data = malloc(st.st_size > 0 ? (size_t)st.st_size : 1);
             if (data == NULL ||
-                (size > 0 && fread(data, 1, (size_t)size, input) != (size_t)size)) {
+                (st.st_size > 0 &&
+                 fread(data, 1, (size_t)st.st_size, input) != (size_t)st.st_size)) {
+                free(data);
                 fclose(input);
                 closedir(dir);
                 return -1;
             }
             fclose(input);
-            record = &zip_entries[zip_entry_count++];
-            snprintf(record->name, sizeof(record->name), "%s", child_rel);
-            record->crc = zip_crc32(data, (size_t)size);
-            record->size = (uint32_t)size;
-            record->offset = (uint32_t)ftell(zip);
-            record->mode = (uint32_t)(st.st_mode & 0777);
-            zip_write32(zip, 0x04034b50u);
-            zip_write16(zip, 20);
-            zip_write16(zip, 0);
-            zip_write16(zip, 0);
-            zip_write16(zip, 0);
-            zip_write16(zip, 0);
-            zip_write32(zip, record->crc);
-            zip_write32(zip, record->size);
-            zip_write32(zip, record->size);
-            zip_write16(zip, (uint16_t)strlen(record->name));
-            zip_write16(zip, 0);
-            (void)!fwrite(record->name, 1, strlen(record->name), zip);
-            if (size > 0)
-                (void)!fwrite(data, 1, (size_t)size, zip);
+            status = zip_add_entry(zip, child_rel, st.st_mode, data,
+                                   (size_t)st.st_size);
             free(data);
+            if (status != 0) {
+                closedir(dir);
+                return -1;
+            }
+        } else {
+            /* antes: ignorado em silêncio, e o pacote saía "ok" incompleto */
+            fprintf(stderr, "grifo-sandbox: zip: tipo de arquivo nao suportado: %s\n",
+                    child_rel);
+            closedir(dir);
+            return -1;
         }
     }
     closedir(dir);
@@ -309,21 +388,30 @@ static int zip_pack_tree(FILE *zip, const char *root, const char *relative)
 static int zip_pack_directory(const char *directory, const char *zip_path)
 {
     FILE *zip;
-    long central_start;
-    int i;
+    long central_start, central_size;
+    size_t i;
+    struct stat self;
     zip = fopen(zip_path, "wb");
     if (zip == NULL)
         return 126;
     zip_entry_count = 0;
+    zip_io_error = 0;
+    zip_self_dev = 0;
+    zip_self_ino = 0;
+    if (fstat(fileno(zip), &self) == 0) {
+        zip_self_dev = self.st_dev;
+        zip_self_ino = self.st_ino;
+    }
     if (zip_pack_tree(zip, directory, "") != 0) {
         fclose(zip);
+        remove(zip_path);
         return 126;
     }
     central_start = ftell(zip);
     for (i = 0; i < zip_entry_count; i++) {
         struct zip_entry *record = &zip_entries[i];
         zip_write32(zip, 0x02014b50u);
-        zip_write16(zip, 20);
+        zip_write16(zip, (3u << 8) | 20u); /* feito em Unix: atributo externo = st_mode */
         zip_write16(zip, 20);
         zip_write16(zip, 0);
         zip_write16(zip, 0);
@@ -339,11 +427,10 @@ static int zip_pack_directory(const char *directory, const char *zip_path)
         zip_write16(zip, 0);
         zip_write32(zip, record->mode << 16);
         zip_write32(zip, record->offset);
-        (void)!fwrite(record->name, 1, strlen(record->name), zip);
+        zip_write_bytes(zip, record->name, strlen(record->name));
     }
-    {
-        long central_size = ftell(zip) - central_start;
-        zip_write32(zip, 0x06054b50u);
+    central_size = ftell(zip) - central_start;
+    zip_write32(zip, 0x06054b50u);
     zip_write16(zip, 0);
     zip_write16(zip, 0);
     zip_write16(zip, (uint16_t)zip_entry_count);
@@ -351,9 +438,12 @@ static int zip_pack_directory(const char *directory, const char *zip_path)
     zip_write32(zip, (uint32_t)central_size);
     zip_write32(zip, (uint32_t)central_start);
     zip_write16(zip, 0);
+    if (fclose(zip) != 0 || zip_io_error) {
+        fprintf(stderr, "grifo-sandbox: zip: erro de escrita em %s\n", zip_path);
+        remove(zip_path);
+        return 126;
     }
-    fclose(zip);
-    printf("pacote ok: %s (%d arquivos)\n", zip_path, zip_entry_count);
+    printf("pacote ok: %s (%zu entradas)\n", zip_path, zip_entry_count);
     return 0;
 }
 
@@ -375,63 +465,234 @@ static uint32_t zip_read32(const unsigned char *p)
            ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
+/* Nome de entrada seguro: relativo, sem componente vazio, "." ou "..". */
+static int zip_name_is_safe(const char *name)
+{
+    const char *component = name;
+    if (name[0] == '\0' || name[0] == '/')
+        return 0;
+    while (*component != '\0') {
+        const char *end = strchr(component, '/');
+        size_t length = end == NULL ? strlen(component) : (size_t)(end - component);
+        if (length == 0 ||
+            (length == 1 && component[0] == '.') ||
+            (length == 2 && component[0] == '.' && component[1] == '.'))
+            return 0;
+        if (end == NULL)
+            break;
+        component = end + 1;
+    }
+    return 1;
+}
+
+/* Cria os diretórios-pai de "name" sob "directory". Um componente que já
+   exista como symlink (ou arquivo) é recusado: escrever através dele sairia
+   da árvore de destino (zip-slip via symlink). */
+static int zip_make_parents(const char *directory, const char *name)
+{
+    char path[1024];
+    size_t base = strlen(directory), length;
+    const char *part = name;
+    if (base + 1 + strlen(name) >= sizeof(path))
+        return -1;
+    memcpy(path, directory, base);
+    path[base] = '/';
+    length = base + 1;
+    for (;;) {
+        const char *slash = strchr(part, '/');
+        struct stat st;
+        if (slash == NULL)
+            return 0;
+        memcpy(path + length, part, (size_t)(slash - part));
+        length += (size_t)(slash - part);
+        path[length] = '\0';
+        if (lstat(path, &st) == 0) {
+            if (!S_ISDIR(st.st_mode))
+                return -1;
+        } else if (mkdir(path, 0755) != 0) {
+            return -1;
+        }
+        path[length++] = '/';
+        part = slash + 1;
+    }
+}
+
+static int zip_extract_entry(const char *directory, const char *name,
+                             uint32_t mode, const unsigned char *content,
+                             uint32_t size)
+{
+    char path[1024];
+    mode_t permissions = (mode_t)(mode & 0777);
+    int written = snprintf(path, sizeof(path), "%s/%s", directory, name);
+    struct stat st;
+    if (written < 0 || (size_t)written >= sizeof(path) ||
+        zip_make_parents(directory, name) != 0)
+        return -1;
+    if (S_ISDIR(mode)) {
+        if (lstat(path, &st) == 0) {
+            if (!S_ISDIR(st.st_mode))
+                return -1;
+        } else if (mkdir(path, 0755) != 0) {
+            return -1;
+        }
+        return chmod(path, permissions != 0 ? (permissions | 0700) : 0755);
+    }
+    if (S_ISLNK(mode)) {
+        char target[1024];
+        if (size == 0 || size >= sizeof(target) ||
+            memchr(content, '\0', size) != NULL || lstat(path, &st) == 0)
+            return -1;
+        memcpy(target, content, size);
+        target[size] = '\0';
+        return symlink(target, path);
+    }
+    if (mode != 0 && !S_ISREG(mode))
+        return -1;
+    {
+        int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+        size_t done = 0;
+        if (fd < 0)
+            return -1;
+        while (done < size) {
+            ssize_t amount = write(fd, content + done, size - done);
+            if (amount < 0 && errno == EINTR)
+                continue;
+            if (amount <= 0) {
+                close(fd);
+                return -1;
+            }
+            done += (size_t)amount;
+        }
+        /* sem atributo Unix (zip de fora / formato antigo): 0755 como antes */
+        if (fchmod(fd, permissions != 0 ? permissions : 0755) != 0) {
+            close(fd);
+            return -1;
+        }
+        return close(fd);
+    }
+}
+
 static int zip_unpack_directory(const char *zip_path, const char *directory)
 {
     FILE *zip = fopen(zip_path, "rb");
-    unsigned char *data;
-    long size;
-    size_t offset = 0;
+    unsigned char *data = NULL;
+    long file_size;
+    size_t size, eocd, i, offset, entries, central_size;
+    uint64_t central_offset;
+    int result = 126;
     if (zip == NULL)
         return 126;
-    fseek(zip, 0, SEEK_END);
-    size = ftell(zip);
-    fseek(zip, 0, SEEK_SET);
-    data = malloc(size > 0 ? (size_t)size : 1);
-    if (data == NULL || fread(data, 1, (size_t)size, zip) != (size_t)size) {
+    if (fseek(zip, 0, SEEK_END) != 0 || (file_size = ftell(zip)) < 22 ||
+        fseek(zip, 0, SEEK_SET) != 0) {
+        fclose(zip);
+        fprintf(stderr, "grifo-sandbox: zip invalido: %s\n", zip_path);
+        return 126;
+    }
+    size = (size_t)file_size;
+    data = malloc(size);
+    if (data == NULL || fread(data, 1, size, zip) != size) {
+        free(data);
         fclose(zip);
         return 126;
     }
     fclose(zip);
-    mkdir(directory, 0755);
-    while (offset + 30 <= (size_t)size &&
-           zip_read32(data + offset) == 0x04034b50u) {
-        uint16_t name_len = zip_read16(data + offset + 26);
-        uint16_t extra_len = zip_read16(data + offset + 28);
-        uint32_t file_size = zip_read32(data + offset + 18);
-        uint32_t crc = zip_read32(data + offset + 14);
-        char name[512], path[1024];
-        const unsigned char *content;
-        FILE *output;
-        char *slash;
-        if (name_len >= sizeof(name))
-            return 126;
-        memcpy(name, data + offset + 30, name_len);
+    /* fim do diretório central: varre de trás para frente (comentário <= 64 KiB) */
+    for (eocd = size - 22; ; eocd--) {
+        if (zip_read32(data + eocd) == 0x06054b50u)
+            break;
+        if (eocd == 0 || size - eocd > 22 + 65535u) {
+            fprintf(stderr, "grifo-sandbox: zip invalido (sem diretorio central)\n");
+            goto done;
+        }
+    }
+    entries = zip_read16(data + eocd + 10);
+    central_size = zip_read32(data + eocd + 12);
+    central_offset = zip_read32(data + eocd + 16);
+    if (central_offset > size || central_size > size - central_offset) {
+        fprintf(stderr, "grifo-sandbox: zip invalido (diretorio central fora do arquivo)\n");
+        goto done;
+    }
+    if (mkdir(directory, 0755) != 0 && errno != EEXIST) {
+        fprintf(stderr, "grifo-sandbox: nao criou %s\n", directory);
+        goto done;
+    }
+    offset = (size_t)central_offset;
+    for (i = 0; i < entries; i++) {
+        uint16_t method, name_len, extra_len, comment_len;
+        uint32_t crc, compressed, original, attributes, local_offset;
+        uint16_t local_name, local_extra;
+        uint64_t content_offset;
+        char name[512];
+        size_t name_size;
+        int trailing_slash;
+        if (offset > size || size - offset < 46 ||
+            zip_read32(data + offset) != 0x02014b50u) {
+            fprintf(stderr, "grifo-sandbox: zip invalido (entrada %zu)\n", i);
+            goto done;
+        }
+        method = zip_read16(data + offset + 10);
+        crc = zip_read32(data + offset + 16);
+        compressed = zip_read32(data + offset + 20);
+        original = zip_read32(data + offset + 24);
+        name_len = zip_read16(data + offset + 28);
+        extra_len = zip_read16(data + offset + 30);
+        comment_len = zip_read16(data + offset + 32);
+        attributes = zip_read32(data + offset + 38);
+        local_offset = zip_read32(data + offset + 42);
+        if ((uint64_t)46 + name_len + extra_len + comment_len > size - offset ||
+            name_len == 0 || name_len >= sizeof(name) ||
+            method != 0 || compressed != original) {
+            fprintf(stderr, "grifo-sandbox: zip invalido ou comprimido (so 'stored')\n");
+            goto done;
+        }
+        memcpy(name, data + offset + 46, name_len);
         name[name_len] = '\0';
-        if (strstr(name, "..") != NULL || name[0] == '/')
-            return 126;
-        content = data + offset + 30 + name_len + extra_len;
-        if (zip_crc32(content, file_size) != crc)
-            return 126;
-        snprintf(path, sizeof(path), "%s/%s", directory, name);
-        for (slash = path + strlen(directory) + 1; *slash; slash++) {
-            if (*slash == '/') {
-                *slash = '\0';
-                mkdir(path, 0755);
-                *slash = '/';
+        offset += (size_t)46 + name_len + extra_len + comment_len;
+        name_size = strlen(name);
+        if (name_size != name_len) {
+            fprintf(stderr, "grifo-sandbox: zip recusado: nome com NUL\n");
+            goto done;
+        }
+        trailing_slash = name[name_size - 1] == '/';
+        if (trailing_slash)
+            name[--name_size] = '\0';
+        if (!zip_name_is_safe(name)) {
+            fprintf(stderr, "grifo-sandbox: zip recusado: nome inseguro\n");
+            goto done;
+        }
+        if ((uint64_t)local_offset + 30 > size ||
+            zip_read32(data + local_offset) != 0x04034b50u) {
+            fprintf(stderr, "grifo-sandbox: zip invalido (cabecalho local)\n");
+            goto done;
+        }
+        local_name = zip_read16(data + local_offset + 26);
+        local_extra = zip_read16(data + local_offset + 28);
+        content_offset = (uint64_t)local_offset + 30 + local_name + local_extra;
+        if (content_offset > size || original > size - content_offset) {
+            fprintf(stderr, "grifo-sandbox: zip invalido (conteudo fora do arquivo)\n");
+            goto done;
+        }
+        if (zip_crc32(data + content_offset, original) != crc) {
+            fprintf(stderr, "grifo-sandbox: zip recusado: CRC diferente em %s\n", name);
+            goto done;
+        }
+        {
+            uint32_t mode = attributes >> 16;
+            /* nome que termina em '/' é diretório mesmo sem atributo Unix */
+            if (trailing_slash && !S_ISDIR(mode))
+                mode = S_IFDIR | 0755;
+            if (zip_extract_entry(directory, name, mode,
+                                  data + content_offset, original) != 0) {
+                fprintf(stderr, "grifo-sandbox: zip: nao extraiu %s\n", name);
+                goto done;
             }
         }
-        output = fopen(path, "wb");
-        if (output == NULL)
-            return 126;
-        if (file_size > 0)
-            (void)!fwrite(content, 1, file_size, output);
-        fclose(output);
-        chmod(path, 0755);
-        offset += 30 + name_len + extra_len + file_size;
     }
-    free(data);
     printf("extraido novo: %s\n", directory);
-    return 0;
+    result = 0;
+done:
+    free(data);
+    return result;
 }
 
 static int distro_unpack(const char *zip_path, const char *directory)
@@ -600,31 +861,57 @@ static int remove_tree(const char *path)
     return unlink(path);
 }
 
-/* Copia árvore preservando modos; symlink vira cópia do alvo só
-   dentro da origem verificada, nunca segue para fora dela. */
+/* Copia árvore preservando modos. Symlink é recriado como symlink (nunca
+   seguido: o alvo é interpretado dentro do rootfs, não no host) e nada é
+   escrito através de symlink já existente no destino, para uma distro
+   adulterada não conseguir ler nem gravar fora da árvore. */
 static int copy_tree(const char *source, const char *target)
 {
-    struct stat st;
-    if (stat(source, &st) != 0)
-        return 0; /* symlink pendurado da origem: ignora, não inventa */
+    struct stat st, existing;
+    if (lstat(source, &st) != 0)
+        return -1;
+    if (S_ISLNK(st.st_mode)) {
+        char link_target[1024], current[1024];
+        ssize_t length = readlink(source, link_target, sizeof(link_target) - 1);
+        if (length < 0)
+            return -1;
+        link_target[length] = '\0';
+        if (lstat(target, &existing) == 0) {
+            /* mesmo link já presente (várias distros no mesmo rootfs): ok */
+            ssize_t have = S_ISLNK(existing.st_mode)
+                ? readlink(target, current, sizeof(current) - 1) : -1;
+            if (have < 0)
+                return -1;
+            current[have] = '\0';
+            return strcmp(current, link_target) == 0 ? 0 : -1;
+        }
+        return symlink(link_target, target);
+    }
     if (S_ISDIR(st.st_mode)) {
         DIR *dir;
         struct dirent *entry;
-        if (mkdir(target, 0755) != 0 && errno != EEXIST)
+        if (lstat(target, &existing) == 0) {
+            if (!S_ISDIR(existing.st_mode)) /* inclui symlink no destino */
+                return -1;
+        } else if (mkdir(target, 0755) != 0) {
             return -1;
+        }
         dir = opendir(source);
         if (dir == NULL)
             return -1;
         while ((entry = readdir(dir)) != NULL) {
             char child_source[1024], child_target[1024];
+            int a, b;
             if (strcmp(entry->d_name, ".") == 0 ||
                 strcmp(entry->d_name, "..") == 0)
                 continue;
-            snprintf(child_source, sizeof(child_source), "%s/%s",
-                     source, entry->d_name);
-            snprintf(child_target, sizeof(child_target), "%s/%s",
-                     target, entry->d_name);
-            if (copy_tree(child_source, child_target) != 0) {
+            a = snprintf(child_source, sizeof(child_source), "%s/%s",
+                         source, entry->d_name);
+            b = snprintf(child_target, sizeof(child_target), "%s/%s",
+                         target, entry->d_name);
+            if (a < 0 || (size_t)a >= sizeof(child_source) ||
+                b < 0 || (size_t)b >= sizeof(child_target) ||
+                copy_tree(child_source, child_target) != 0) {
                 closedir(dir);
                 return -1;
             }
@@ -634,29 +921,38 @@ static int copy_tree(const char *source, const char *target)
     }
     if (S_ISREG(st.st_mode)) {
         FILE *in = fopen(source, "rb");
-        FILE *out;
+        int out_fd;
         char buffer[8192];
         size_t amount;
         if (in == NULL)
             return -1;
-        out = fopen(target, "wb");
-        if (out == NULL) {
+        out_fd = open(target, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+        if (out_fd < 0) {
             fclose(in);
             return -1;
         }
         while ((amount = fread(buffer, 1, sizeof(buffer), in)) > 0) {
-            if (fwrite(buffer, 1, amount, out) != amount) {
-                fclose(in);
-                fclose(out);
-                return -1;
+            size_t done = 0;
+            while (done < amount) {
+                ssize_t w = write(out_fd, buffer + done, amount - done);
+                if (w < 0 && errno == EINTR)
+                    continue;
+                if (w <= 0) {
+                    fclose(in);
+                    close(out_fd);
+                    return -1;
+                }
+                done += (size_t)w;
             }
         }
         fclose(in);
-        if (fclose(out) != 0)
+        if (fchmod(out_fd, st.st_mode & 0777) != 0) {
+            close(out_fd);
             return -1;
-        return chmod(target, st.st_mode & 0777);
+        }
+        return close(out_fd);
     }
-    return 0;
+    return 0; /* dispositivos/sockets/FIFOs não são copiados */
 }
 
 static int env_command(int argc, char **argv)
@@ -869,10 +1165,43 @@ static int doctor_command(const char *journal_path)
 
 static int client_authenticated(const char *clients_path,
                                 const char *client, const char *token);
+/* Ambiente minimo para o comando: PATH, LANG, LC_ALL e TZ do chamador mais
+   as variaveis explicitas de --env. Segredos do processo pai nao vazam.
+   Usado por run e serve. O vetor tem 4 + GRIFO_MAX_EXTRA_ENV + NULL slots
+   (antes eram 68 e 64 --env estouravam por um). */
+#define GRIFO_MAX_EXTRA_ENV 64
+#define GRIFO_DEFAULT_MAX_OUTPUT (64UL * 1024UL * 1024UL)
+static const char *const *build_filtered_env(const char *const *extra,
+                                             size_t extra_count)
+{
+    static char path_env[4096], lang_env[256], lc_env[256], tz_env[256];
+    static const char *filtered[4 + GRIFO_MAX_EXTRA_ENV + 1];
+    static const struct { const char *name; char *buffer; size_t size; } known[] = {
+        { "PATH", path_env, sizeof(path_env) },
+        { "LANG", lang_env, sizeof(lang_env) },
+        { "LC_ALL", lc_env, sizeof(lc_env) },
+        { "TZ", tz_env, sizeof(tz_env) },
+    };
+    size_t count = 0, i;
+    for (i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+        const char *value = getenv(known[i].name);
+        if (value != NULL &&
+            snprintf(known[i].buffer, known[i].size, "%s=%s",
+                     known[i].name, value) < (int)known[i].size)
+            filtered[count++] = known[i].buffer;
+    }
+    for (i = 0; i < extra_count && i < GRIFO_MAX_EXTRA_ENV; i++)
+        filtered[count++] = extra[i];
+    filtered[count] = NULL;
+    return filtered;
+}
+
 static int command_run(int argc, char **argv)
 {
     unsigned long timeout_ms = 0;
-    unsigned long max_output = 0;
+    /* Sem limite a captura cresce na RAM do host sem parar (ex.: `yes`).
+       Padrao seguro de 64 MiB por fluxo; --max-output 0 volta a ilimitado. */
+    unsigned long max_output = GRIFO_DEFAULT_MAX_OUTPUT;
     const char *cwd = NULL;
     gs_namespace_config_t namespaces = GS_NAMESPACE_CONFIG_INIT;
     gs_security_config_t security = GS_SECURITY_CONFIG_INIT;
@@ -881,7 +1210,7 @@ static int command_run(int argc, char **argv)
     int json = 0;
     int inherit_env = 0;
     int inherit_stdin = 0;
-    const char *extra_env[64];
+    const char *extra_env[GRIFO_MAX_EXTRA_ENV];
     size_t extra_env_count = 0;
     const char *rootfs = NULL;
     const char *distro = NULL;
@@ -915,8 +1244,10 @@ static int command_run(int argc, char **argv)
             break;
         }
         if (strcmp(argv[index], "--timeout") == 0 && index + 1 < argc) {
-            if (parse_unsigned(argv[index + 1], &timeout_ms) != 0) {
-                fprintf(stderr, "grifo-sandbox: --timeout precisa de milissegundos\n");
+            if (parse_unsigned(argv[index + 1], &timeout_ms) != 0 ||
+                timeout_ms > UINT_MAX) {
+                /* antes: (unsigned int) truncava 4294967296 para 0 = sem timeout */
+                fprintf(stderr, "grifo-sandbox: --timeout precisa de milissegundos (ate %u)\n", UINT_MAX);
                 return 2;
             }
             index += 2;
@@ -981,7 +1312,7 @@ static int command_run(int argc, char **argv)
             inherit_stdin = 1;
             index += 1;
         } else if (strcmp(argv[index], "--env") == 0 && index + 1 < argc) {
-            if (strchr(argv[index + 1], '=') == NULL || extra_env_count >= 64) {
+            if (strchr(argv[index + 1], '=') == NULL || extra_env_count >= GRIFO_MAX_EXTRA_ENV) {
                 fprintf(stderr, "grifo-sandbox: --env precisa de NOME=valor\n");
                 return 2;
             }
@@ -1188,36 +1519,8 @@ static int command_run(int argc, char **argv)
     /* Padrão seguro explícito: sem herança silenciosa. O ambiente é
        filtrado para o mínimo de funcionamento; segredos do processo
        pai não vazam para o comando. Herança é opt-in nomeado. */
-    {
-        static char path_env[4096];
-        static char lang_env[256];
-        static char lc_env[256];
-        static char tz_env[256];
-        static const char *filtered[68];
-        size_t count = 0;
-        size_t i;
-        const char *value;
-        if ((value = getenv("PATH")) != NULL) {
-            snprintf(path_env, sizeof(path_env), "PATH=%s", value);
-            filtered[count++] = path_env;
-        }
-        if ((value = getenv("LANG")) != NULL) {
-            snprintf(lang_env, sizeof(lang_env), "LANG=%s", value);
-            filtered[count++] = lang_env;
-        }
-        if ((value = getenv("LC_ALL")) != NULL) {
-            snprintf(lc_env, sizeof(lc_env), "LC_ALL=%s", value);
-            filtered[count++] = lc_env;
-        }
-        if ((value = getenv("TZ")) != NULL) {
-            snprintf(tz_env, sizeof(tz_env), "TZ=%s", value);
-            filtered[count++] = tz_env;
-        }
-        for (i = 0; i < extra_env_count; i++)
-            filtered[count++] = extra_env[i];
-        filtered[count] = NULL;
-        spec.envp = inherit_env ? NULL : filtered;
-    }
+    spec.envp = inherit_env ? NULL
+        : build_filtered_env(extra_env, extra_env_count);
     spec.stdin_mode = inherit_stdin ? GS_PROCESS_STDIN_INHERIT : GS_PROCESS_STDIN_DEV_NULL;
     spec.stdin_fd = -1;
     if (security.flags == 0)
@@ -1336,10 +1639,15 @@ static int command_run(int argc, char **argv)
             gs_resource_group_t *group_ptr = NULL;
             if (cgroup_root != NULL) {
                 gs_resource_limits_t limits;
+                char cgroup_name[64];
+                /* nome fixo fazia duas execucoes simultaneas (ou um resto de
+                   crash) recusarem o cgroup umas das outras */
+                snprintf(cgroup_name, sizeof(cgroup_name),
+                         "grifo-sandbox-cli-%ld", (long)getpid());
                 memset(&limits, 0, sizeof(limits));
                 limits.memory_max_bytes = memory_max;
                 limits.cpu_quota_us = cpu_quota;
-                if (gs_resource_group_create(cgroup_root, "grifo-sandbox-cli", &group) != GS_RESOURCE_OK ||
+                if (gs_resource_group_create(cgroup_root, cgroup_name, &group) != GS_RESOURCE_OK ||
                     gs_resource_group_set_limits(&group, &limits) != GS_RESOURCE_OK) {
                     fprintf(stderr, "grifo-sandbox: cgroup recusado em %s\n", cgroup_root);
                     return 126;
@@ -1406,13 +1714,13 @@ static int command_run(int argc, char **argv)
     if (journal_path != NULL) {
         char description[256];
         snprintf(description, sizeof(description),
-                 "run client=%s permission=%s environment=%s request=%s %s exit=%d",
+                 "run client=%s permission=%s environment=%s request=%s exit=%d %s",
                  client != NULL ? client : "-",
                  permission != NULL ? permission : "-",
                  environment_dir != NULL ? environment_dir : "-",
                  request_id != NULL ? request_id : "-",
-                 spec.argv != NULL && spec.argv[0] != NULL ? spec.argv[0] : "?",
-                 exit_code);
+                 exit_code,
+                 spec.argv != NULL && spec.argv[0] != NULL ? spec.argv[0] : "?");
         (void)gs_journal_push(journal_path,
                               result.timed_out ? "timed_out" : "finished",
                               description, NULL);
@@ -1717,14 +2025,63 @@ static int client_authenticated(const char *clients_path,
 
 /* API local autenticada: socket Unix, uma requisição por conexão.
    Linha: cliente<TAB>token<TAB>permissao<TAB>argv0<TAB>argv1...
-   Resposta: exit_code<TAB>stdout (sem quebra no meio do protocolo
-   para o primeiro degrau; stdout multilinha vai como está). */
+   Resposta: exit_code<TAB>stdout.
+   Limites do servidor (um cliente não pode travar nem esgotar o host):
+   requisição precisa chegar em SERVE_READ_TIMEOUT_S, caber no buffer e
+   terminar em '\n'; o comando roda com timeout e saída limitados. */
+#define SERVE_READ_TIMEOUT_S 5
+#define SERVE_COMMAND_TIMEOUT_MS 60000u
+#define SERVE_MAX_OUTPUT (16UL * 1024UL * 1024UL)
+
+static int write_all(int fd, const void *data, size_t size)
+{
+    const char *cursor = data;
+    while (size > 0) {
+        ssize_t amount = write(fd, cursor, size);
+        if (amount < 0 && errno == EINTR)
+            continue;
+        if (amount <= 0)
+            return -1;
+        cursor += amount;
+        size -= (size_t)amount;
+    }
+    return 0;
+}
+
+/* Lê uma linha (até '\n') com o timeout do socket. Devolve o tamanho sem o
+   '\n', ou -1 se estourou o buffer, o tempo ou a conexão caiu antes do fim.
+   Antes, um único read() truncava pedidos longos e executava um argv
+   diferente do pedido. */
+static ssize_t read_request_line(int fd, char *buffer, size_t capacity)
+{
+    size_t used = 0;
+    while (used + 1 < capacity) {
+        ssize_t amount = read(fd, buffer + used, capacity - 1 - used);
+        char *newline;
+        if (amount < 0 && errno == EINTR)
+            continue;
+        if (amount <= 0)
+            return -1;
+        used += (size_t)amount;
+        buffer[used] = '\0';
+        newline = memchr(buffer, '\n', used);
+        if (newline != NULL) {
+            *newline = '\0';
+            return (ssize_t)(newline - buffer);
+        }
+    }
+    return -1;
+}
+
 static int serve_command(int argc, char **argv)
 {
     const char *socket_path = NULL;
     const char *clients_path = NULL;
     int server, i;
     struct sockaddr_un address;
+    struct stat existing;
+    mode_t old_umask;
+    int bound;
     for (i = 2; i + 1 < argc; i += 2) {
         if (strcmp(argv[i], "--socket") == 0) socket_path = argv[i + 1];
         else if (strcmp(argv[i], "--clients") == 0) clients_path = argv[i + 1];
@@ -1732,35 +2089,57 @@ static int serve_command(int argc, char **argv)
     }
     if (socket_path == NULL || clients_path == NULL)
         return 2;
+    if (strlen(socket_path) >= sizeof(address.sun_path)) {
+        fprintf(stderr, "grifo-sandbox: caminho do socket longo demais\n");
+        return 2;
+    }
+    /* Cliente que desconecta antes da resposta não pode matar o servidor. */
+    signal(SIGPIPE, SIG_IGN);
     server = socket(AF_UNIX, SOCK_STREAM, 0);
     if (server < 0)
         return 126;
     memset(&address, 0, sizeof(address));
     address.sun_family = AF_UNIX;
     snprintf(address.sun_path, sizeof(address.sun_path), "%s", socket_path);
-    unlink(socket_path);
-    if (bind(server, (struct sockaddr *)&address, sizeof(address)) != 0 ||
-        listen(server, 8) != 0)
+    /* só remove um socket antigo; nunca arquivo/link qualquer */
+    if (lstat(socket_path, &existing) == 0 && S_ISSOCK(existing.st_mode))
+        unlink(socket_path);
+    /* socket nasce 0600: só o dono do servidor conecta */
+    old_umask = umask(077);
+    bound = bind(server, (struct sockaddr *)&address, sizeof(address)) == 0;
+    umask(old_umask);
+    if (bound)
+        (void)chmod(socket_path, 0600);
+    if (!bound || listen(server, 8) != 0) {
+        fprintf(stderr, "grifo-sandbox: nao abriu o socket %s\n", socket_path);
         return 126;
+    }
     printf("servindo em %s\n", socket_path);
     fflush(stdout);
     for (;;) {
         int connection = accept(server, NULL, NULL);
         char buffer[8192];
-        ssize_t amount;
         char *fields[64];
         int field_count = 0;
         char *save = NULL;
         char *token;
-        if (connection < 0)
+        struct timeval timeout;
+        if (connection < 0) {
+            if (errno != EINTR) {
+                struct timespec pause_time = { 0, 10000000L };
+                nanosleep(&pause_time, NULL); /* EMFILE etc.: não girar a 100% de CPU */
+            }
             continue;
-        amount = read(connection, buffer, sizeof(buffer) - 1);
-        if (amount <= 0) {
+        }
+        timeout.tv_sec = SERVE_READ_TIMEOUT_S;
+        timeout.tv_usec = 0;
+        (void)setsockopt(connection, SOL_SOCKET, SO_RCVTIMEO, &timeout,
+                         sizeof(timeout));
+        if (read_request_line(connection, buffer, sizeof(buffer)) < 0) {
+            (void)write_all(connection, "126\trequisicao invalida\n", 23);
             close(connection);
             continue;
         }
-        buffer[amount] = '\0';
-        buffer[strcspn(buffer, "\n")] = '\0';
         for (token = strtok_r(buffer, "\t", &save);
              token != NULL && field_count < 63;
              token = strtok_r(NULL, "\t", &save))
@@ -1769,7 +2148,7 @@ static int serve_command(int argc, char **argv)
         if (field_count < 4 ||
             !client_authenticated(clients_path, fields[0], fields[1]) ||
             strcmp(fields[2], "read") == 0) {
-            (void)!write(connection, "126\trecusado\n", 13);
+            (void)write_all(connection, "126\trecusado\n", 13);
             close(connection);
             continue;
         }
@@ -1785,19 +2164,23 @@ static int serve_command(int argc, char **argv)
             spec.argv = (const char *const *)(fields + 3);
             spec.stdin_mode = GS_PROCESS_STDIN_DEV_NULL;
             spec.stdin_fd = -1;
+            spec.timeout_ms = SERVE_COMMAND_TIMEOUT_MS;
+            spec.max_output_bytes = SERVE_MAX_OUTPUT;
+            /* mesmo padrão do run: ambiente filtrado, sem segredos do servidor */
+            spec.envp = build_filtered_env(NULL, 0);
             security.flags = GS_SECURITY_NO_NEW_PRIVS |
                              GS_SECURITY_DROP_CAPABILITIES;
             if (gs_process_run_with_security(&spec, NULL, &namespaces,
                                              NULL, &security,
                                              &result) != GS_PROCESS_OK) {
-                (void)!write(connection, "126\terro\n", 9);
+                (void)write_all(connection, "126\terro\n", 9);
             } else {
-                header_len = snprintf(header, sizeof(header), "%d\t",
-                                      result.exit_code);
-                (void)!write(connection, header, (size_t)header_len);
-                if (result.stdout_size > 0)
-                    (void)!write(connection, result.stdout_data,
-                                 result.stdout_size);
+                int code = result.timed_out ? 124 : result.exit_code;
+                header_len = snprintf(header, sizeof(header), "%d\t", code);
+                if (write_all(connection, header, (size_t)header_len) == 0 &&
+                    result.stdout_size > 0)
+                    (void)write_all(connection, result.stdout_data,
+                                    result.stdout_size);
             }
             gs_process_result_free(&result);
         }
@@ -1815,7 +2198,11 @@ static int api_command(int argc, char **argv)
     struct sockaddr_un address;
     char request[8192];
     size_t used = 0;
-    char response[8192];
+    int written;
+    char chunk[4096];
+    char code_text[16];
+    size_t code_len = 0;
+    int header_done = 0, exit_code = 126;
     ssize_t amount;
     for (i = 2; i < argc; i++) {
         if (strcmp(argv[i], "--") == 0) { i++; break; }
@@ -1828,33 +2215,68 @@ static int api_command(int argc, char **argv)
     }
     if (socket_path == NULL || client == NULL || token == NULL || i >= argc)
         return 2;
-    used += (size_t)snprintf(request + used, sizeof(request) - used,
-                             "%s\t%s\t%s", client, token, permission);
-    for (; i < argc; i++)
-        used += (size_t)snprintf(request + used, sizeof(request) - used,
-                                 "\t%s", argv[i]);
-    used += (size_t)snprintf(request + used, sizeof(request) - used, "\n");
+    if (strlen(socket_path) >= sizeof(address.sun_path))
+        return 2;
+    /* Cada snprintf é conferido: antes, `used` passava do buffer e a conta
+       sizeof(request) - used virava um tamanho gigante (estouro). */
+    written = snprintf(request, sizeof(request), "%s\t%s\t%s", client, token,
+                       permission);
+    if (written < 0 || (size_t)written >= sizeof(request)) goto too_long;
+    used = (size_t)written;
+    for (; i < argc; i++) {
+        written = snprintf(request + used, sizeof(request) - used, "\t%s",
+                           argv[i]);
+        if (written < 0 || (size_t)written >= sizeof(request) - used)
+            goto too_long;
+        used += (size_t)written;
+    }
+    if (used + 1 >= sizeof(request)) goto too_long;
+    request[used++] = '\n';
+    signal(SIGPIPE, SIG_IGN);
     server = socket(AF_UNIX, SOCK_STREAM, 0);
     if (server < 0)
         return 126;
     memset(&address, 0, sizeof(address));
     address.sun_family = AF_UNIX;
     snprintf(address.sun_path, sizeof(address.sun_path), "%s", socket_path);
-    if (connect(server, (struct sockaddr *)&address, sizeof(address)) != 0)
+    if (connect(server, (struct sockaddr *)&address, sizeof(address)) != 0) {
+        close(server);
         return 126;
-    (void)!write(server, request, used);
-    amount = read(server, response, sizeof(response) - 1);
-    close(server);
-    if (amount <= 0)
-        return 126;
-    response[amount] = '\0';
-    {
-        char *tab = strchr(response, '\t');
-        int exit_code = atoi(response);
-        if (tab != NULL)
-            fputs(tab + 1, stdout);
-        return exit_code;
     }
+    if (write_all(server, request, used) != 0) {
+        close(server);
+        return 126;
+    }
+    /* Resposta em fluxo: "codigo<TAB>saida". Antes um único read de 8 KiB
+       cortava em silêncio qualquer saída maior. */
+    while ((amount = read(server, chunk, sizeof(chunk))) != 0) {
+        const char *cursor = chunk;
+        size_t remaining;
+        if (amount < 0) {
+            if (errno == EINTR) continue;
+            close(server);
+            return 126;
+        }
+        remaining = (size_t)amount;
+        while (!header_done && remaining > 0) {
+            char c = *cursor++;
+            remaining--;
+            if (c == '\t') {
+                code_text[code_len] = '\0';
+                exit_code = atoi(code_text);
+                header_done = 1;
+            } else if (code_len + 1 < sizeof(code_text)) {
+                code_text[code_len++] = c;
+            }
+        }
+        if (remaining > 0)
+            (void)fwrite(cursor, 1, remaining, stdout);
+    }
+    close(server);
+    return header_done ? exit_code : 126;
+too_long:
+    fprintf(stderr, "grifo-sandbox: pedido grande demais para a API (limite 8 KiB)\n");
+    return 2;
 }
 
 int main(int argc, char **argv)

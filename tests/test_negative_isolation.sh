@@ -5,6 +5,14 @@
 set -eu
 
 BIN=${GRIFO_SANDBOX_BIN:-./build/grifo-sandbox}
+if ! "$BIN" run --user-namespace -- /bin/true >/dev/null 2>&1; then
+    echo "SKIP: user namespace indisponivel neste host"
+    exit 0
+fi
+if [ ! -e /lib/x86_64-linux-gnu/libc.so.6 ] || [ ! -e /lib64/ld-linux-x86-64.so.2 ]; then
+    echo "SKIP: este teste monta um rootfs x86_64 (glibc em /lib/x86_64-linux-gnu)"
+    exit 0
+fi
 ENV_DIR=$(mktemp -d)
 HOST_SECRET="$ENV_DIR/segredo-do-host.txt"
 echo "nao-pode-vazar" > "$HOST_SECRET"

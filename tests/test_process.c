@@ -266,6 +266,7 @@ int main(int argc, char **argv)
         assert(access(marker, F_OK) != 0);
         close(fake_group.group_fd);
         assert(rmdir(directory) == 0);
+        spec.argv = echo; /* nao deixar argv apontando para array fora de escopo */
     }
 
     /* Filesystem pipeline: unsupported namespace policy must fail closed. */
@@ -285,6 +286,10 @@ int main(int argc, char **argv)
         assert(gs_process_run_with_filesystem(&spec, NULL, &mount_ns,
                                                NULL, &fs, &result) ==
                GS_PROCESS_ERROR_INVALID_ARGUMENT);
+        /* A variante com security validava menos que a sem security. */
+        assert(gs_process_run_with_filesystem_security(
+                   &spec, NULL, &mount_ns, NULL, &fs, &security, &result) ==
+               GS_PROCESS_ERROR_INVALID_ARGUMENT);
         fs.mount_proc = 0;
         assert(snprintf(marker, sizeof(marker), "%s/marker", rootfs) > 0);
         spec.argv = touch_cmd;
@@ -299,6 +304,7 @@ int main(int argc, char **argv)
         gs_process_result_free(&result);
         assert(rmdir(rootfs) == 0);
         spec.working_directory = NULL;
+        spec.argv = echo; /* nao deixar argv apontando para array fora de escopo */
     }
 
     /* An intentionally inheritable host descriptor must not cross exec. */
@@ -319,6 +325,7 @@ int main(int argc, char **argv)
         assert(result.exit_code == 0);
         gs_process_result_free(&result);
         close(host_fd);
+        spec.argv = echo; /* nao deixar argv apontando para array fora de escopo */
     }
 
     /* Profile Manager resolves implemented profiles and rejects future ones. */
@@ -400,6 +407,7 @@ int main(int argc, char **argv)
             assert(result.exit_code == 0);
         }
         gs_process_result_free(&result);
+        spec.argv = echo; /* nao deixar argv apontando para array fora de escopo */
     }
 
     /* Security controls are independently observable through procfs. */
@@ -441,6 +449,7 @@ int main(int argc, char **argv)
                                             &seccomp, &result) == GS_PROCESS_OK);
         assert(result.exit_code == 0);
         gs_process_result_free(&result);
+        spec.argv = echo; /* nao deixar argv apontando para array fora de escopo */
     }
 
     spec.argv = echo;
@@ -594,6 +603,54 @@ int main(int argc, char **argv)
         spec.envp = NULL;
         spec.stdin_mode = GS_PROCESS_STDIN_INHERIT;
         assert(unsetenv("GRIFO_HOST_SECRET") == 0);
+    }
+
+    /* Dentro de um PID namespace o supervisor (PID 1) tambem precisa
+       respeitar spec.envp; antes ele executava o workload com o ambiente
+       completo do host e o segredo vazava. */
+    {
+        const char *controlled_env[] = {
+            "PATH=/usr/bin:/bin", "GRIFO_CONTROLLED=yes", NULL
+        };
+        const char *check_env[] = {
+            "/bin/sh", "-c",
+            "test \"$GRIFO_HOST_SECRET\" = \"\" && "
+            "test \"$GRIFO_CONTROLLED\" = yes", NULL
+        };
+        assert(setenv("GRIFO_HOST_SECRET", "host-secret-must-not-leak", 1) == 0);
+        spec.argv = check_env;
+        spec.envp = controlled_env;
+        spec.stdin_mode = GS_PROCESS_STDIN_DEV_NULL;
+        assert(gs_process_run_with_namespaces(&spec, NULL, &pid_ns, &result) ==
+               GS_PROCESS_OK);
+        if (result.exit_code == 125)
+            puts("test_process: SKIP envp in PID namespace (host denied namespace)");
+        else {
+            assert(result.exit_code == 0);
+            puts("test_process: envp honored inside PID namespace");
+        }
+        gs_process_result_free(&result);
+        spec.argv = echo;
+        spec.envp = NULL;
+        spec.stdin_mode = GS_PROCESS_STDIN_INHERIT;
+        assert(unsetenv("GRIFO_HOST_SECRET") == 0);
+    }
+
+    /* O workload e lider de sessao e de grupo (sem terminal de controle do
+       chamador): fecha o caminho de ioctl(TIOCSTI) em /dev/tty. */
+    {
+        const char *check_session[] = {
+            "/bin/sh", "-c",
+            "read -r line < /proc/$$/stat; set -- $line; "
+            "test \"$5\" = \"$$\" && test \"$6\" = \"$$\"", NULL
+        };
+        spec.argv = check_session;
+        spec.stdin_mode = GS_PROCESS_STDIN_DEV_NULL;
+        assert(gs_process_run(&spec, &result) == GS_PROCESS_OK);
+        assert(result.exit_code == 0);
+        gs_process_result_free(&result);
+        spec.argv = echo;
+        spec.stdin_mode = GS_PROCESS_STDIN_INHERIT;
     }
 
     /* /dev/null stdin is EOF and cannot consume the caller's input stream. */
