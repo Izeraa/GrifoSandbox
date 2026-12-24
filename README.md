@@ -10,29 +10,7 @@
   <img alt="Status" src="https://img.shields.io/badge/status-em%20desenvolvimento-orange">
 </p>
 
-O **GrifoSandbox** é um runtime Linux escrito em C11. Ele reúne ferramentas, prepara ambientes de trabalho e executa processos com controles explícitos de recursos, namespaces, filesystem e segurança.
-
-O Sandbox não é um agente de IA e não pertence exclusivamente a um único produto. Ele é uma infraestrutura independente que pode ser utilizada por agentes, aplicações, scripts e ferramentas.
-
-> **Princípio do projeto:** a complexidade deve existir onde é necessária, não onde é inconveniente para o usuário.
-
----
-
-## Visão geral
-
-O GrifoSandbox procura oferecer uma base comum para:
-
-- preparar ambientes especializados com ferramentas e suas dependências;
-- executar programas e comandos;
-- controlar tempo de execução e saída dos processos;
-- aplicar limites de recursos com cgroups v2;
-- utilizar namespaces Linux e isolamento de filesystem;
-- registrar operações e verificar integridade;
-- disponibilizar uma interface utilizável por pessoas e automações.
-
-A arquitetura é modular. O CLI, os scripts e os clientes externos devem utilizar os contratos do Sandbox, sem duplicar as regras internas do runtime.
-
-## Um conceito importante: falsas distribuições
+##  FakeDistros : Um conceito importante: falsas distribuições : 
 
 No GrifoSandbox, chamamos de **falsas distribuições** os ambientes especializados como Rust, GCC, Python e SQLite.
 
@@ -57,6 +35,30 @@ O Debian é a exceção: trata-se de uma distribuição Linux real, preparada co
 | Debian | Sistema de arquivos de uma distribuição Linux real | Sim |
 
 Essa distinção é parte da arquitetura do projeto e deve ser preservada.
+
+
+O **GrifoSandbox** é um runtime Linux escrito em C11. Ele reúne ferramentas, prepara ambientes de trabalho e executa processos com controles explícitos de recursos, namespaces, filesystem e segurança.
+
+O Sandbox não é um agente de IA e não pertence exclusivamente a um único produto. Ele é uma infraestrutura independente que pode ser utilizada por agentes, aplicações, scripts e ferramentas.
+
+> **Princípio do projeto:** a complexidade deve existir onde é necessária, não onde é inconveniente para o usuário.
+
+---
+
+## Visão geral
+
+O GrifoSandbox procura oferecer uma base comum para:
+
+- preparar ambientes especializados com ferramentas e suas dependências;
+- executar programas e comandos;
+- controlar tempo de execução e saída dos processos;
+- aplicar limites de recursos com cgroups v2;
+- utilizar namespaces Linux e isolamento de filesystem;
+- registrar operações e verificar integridade;
+- disponibilizar uma interface utilizável por pessoas e automações.
+
+A arquitetura é modular. O CLI, os scripts e os clientes externos devem utilizar os contratos do Sandbox, sem duplicar as regras internas do runtime.
+
 
 ## Arquitetura em poucas palavras
 
