@@ -7,7 +7,6 @@
 <p align="center">
   <img alt="Linguagem" src="https://img.shields.io/badge/C-C11-blue">
   <img alt="Plataforma inicial" src="https://img.shields.io/badge/plataforma-Linux%20x86__64-informational">
-  <img alt="Licença" src="https://img.shields.io/badge/licença-MIT-green">
   <img alt="Status" src="https://img.shields.io/badge/status-em%20desenvolvimento-orange">
 </p>
 
@@ -191,10 +190,10 @@ A disponibilidade do user namespace e de outros recursos depende das permissões
 
 ### Criar um ambiente a partir de uma distribuição
 
-A CLI também possui operações de ambiente. Consulte a ajuda da versão compilada para os argumentos exatos:
+A CLI também possui operações de ambiente. Consulte a ajuda geral da versão compilada para conferir a sintaxe disponível:
 
 ```sh
-./build/grifo-sandbox env help
+./build/grifo-sandbox help
 ```
 
 ## Estrutura do repositório
